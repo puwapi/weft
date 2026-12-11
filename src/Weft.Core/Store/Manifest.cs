@@ -3,19 +3,13 @@ using System.Text;
 
 namespace Weft.Core.Store;
 
-/// <summary>One file, as a snapshot records it.</summary>
 /// <param name="Path">Relative to the workspace root, '/'-separated.</param>
-/// <param name="Size">Length in bytes.</param>
-/// <param name="ModifiedUtc">Last write time, to the millisecond.</param>
+/// <param name="ModifiedUtc">To the millisecond.</param>
 /// <param name="Executable">
-/// The only permission bit weft carries. Read and write bits are a property of
-/// the account that will hold the file, not of the content, and copying them
-/// between machines with different users is how a synchroniser makes files
-/// unreadable on arrival.
+/// The only permission bit carried: read and write bits belong to the receiving account,
+/// and copying them between users makes files unreadable on arrival.
 /// </param>
-/// <param name="Chunks">
-/// The content, in order. Concatenating these chunks reproduces the file exactly.
-/// </param>
+/// <param name="Chunks">In order: their concatenation reproduces the file exactly.</param>
 public sealed record FileEntry(
     string Path,
     long Size,
@@ -23,36 +17,19 @@ public sealed record FileEntry(
     bool Executable,
     IReadOnlyList<ChunkId> Chunks);
 
-/// <summary>
-/// The list of files a snapshot holds.
-/// </summary>
 /// <remarks>
-/// <para>A manifest is stored as an ordinary object: serialised, chunked by the
-/// same content-defined chunker, and put in the same store.</para>
-///
-/// <para>That is the whole reason there is no delta format here. Because entries
-/// are sorted and the manifest is chunked by content, adding a file changes the
-/// one chunk that line lands in and leaves the rest identical. The incremental
-/// property everyone wants from a delta chain falls out of the storage layer,
-/// without the parts a delta chain drags along: no compaction schedule, no
-/// "materialise a full manifest every N snapshots", and no chain to walk before
-/// a manifest can be read.</para>
-///
-/// <para>Measured on the workspace this was built against: 9 113 files produce a
-/// manifest of roughly 1.4 MB, so a snapshot that touches five files rewrites
-/// about five chunks of it.</para>
+/// Stored as an ordinary object, chunked by content: since entries are sorted, adding a file
+/// changes the one chunk its line lands in. Incrementality comes from storage, with no delta
+/// chain, compaction or periodic full manifest (9 113 files make ~1.4 MB).
 /// </remarks>
 public sealed class Manifest
 {
     public const string Header = "weft-manifest 1";
 
-    /// <summary>Entries, sorted by path with ordinal comparison.</summary>
-    /// <remarks>
-    /// Ordinal, never culture-aware. A culture-aware sort orders 'a' and 'A'
-    /// differently depending on the machine's locale, so two machines would
-    /// produce different bytes for identical content, defeating deduplication in
-    /// a way that only shows up across a border.
-    /// </remarks>
+    /// <summary>
+    /// Sorted ordinally, never by culture: a locale-dependent order would give two machines
+    /// different bytes for identical content and defeat deduplication.
+    /// </summary>
     public IReadOnlyList<FileEntry> Entries { get; }
 
     public Manifest(IEnumerable<FileEntry> entries)
@@ -118,13 +95,7 @@ public sealed class Manifest
         return new Manifest(entries);
     }
 
-    /// <summary>
-    /// Escapes the three characters that would otherwise break the line format.
-    /// </summary>
-    /// <remarks>
-    /// A tab or newline in a filename is legal on every platform weft targets and
-    /// is exactly the input that turns a text format into a corruption bug.
-    /// </remarks>
+    /// <summary>A tab or newline in a filename is legal everywhere and would corrupt the line format.</summary>
     private static string Escape(string path)
     {
         if (path.AsSpan().IndexOfAny('\\', '\t', '\n') < 0) return path;

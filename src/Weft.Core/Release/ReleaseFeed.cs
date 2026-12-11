@@ -6,7 +6,6 @@ using Weft.Core.Protocol;
 
 namespace Weft.Core.Release;
 
-/// <summary>The published release, as the feed describes it.</summary>
 public sealed record PublishedRelease(
     [property: JsonPropertyName("tag_name")] string Tag,
     [property: JsonPropertyName("html_url")] string? Url);
@@ -18,7 +17,6 @@ public sealed partial class ReleaseJson : JsonSerializerContext;
 public sealed class ChecksumMismatchException(string expected, string actual)
     : Exception($"the download does not match its published checksum (expected {expected}, got {actual})");
 
-/// <summary>Fetches releases and their assets.</summary>
 public sealed class ReleaseFeed : IDisposable
 {
     private readonly HttpClient _http;
@@ -46,13 +44,8 @@ public sealed class ReleaseFeed : IDisposable
         catch (JsonException) { return null; }
     }
 
-    /// <summary>
-    /// Downloads an asset and checks it against the release's SHA256SUMS.
-    /// </summary>
     /// <remarks>
-    /// The verification is not optional and there is no flag to skip it. This
-    /// replaces the binary the user runs; a download nobody checked is a way to
-    /// hand somebody else's code the same trust.
+    /// Not optional, no flag to skip it: this replaces the binary the user runs.
     /// </remarks>
     public async Task<byte[]> DownloadVerifiedAsync(string tag, string asset, CancellationToken ct = default)
     {

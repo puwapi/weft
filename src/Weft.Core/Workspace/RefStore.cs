@@ -4,13 +4,9 @@ using Weft.Core.Store;
 
 namespace Weft.Core.Workspace;
 
-/// <summary>The pointer to this machine's latest snapshot.</summary>
 /// <remarks>
-/// A single small file, written atomically. The snapshot graph itself lives in
-/// the object store and is immutable; this is the one mutable thing on disk, so
-/// it is the only place a crash can leave the workspace inconsistent. Writing it
-/// by temp-and-rename means the pointer is either the old snapshot or the new
-/// one, never a half-written name that resolves to nothing.
+/// The one mutable thing on disk, so the only place a crash can leave inconsistency: written
+/// by temp-and-rename, it is either the old snapshot or the new one.
 /// </remarks>
 public sealed class RefStore(string metaDir)
 {
@@ -34,14 +30,8 @@ public sealed class RefStore(string metaDir)
     }
 
     /// <summary>
-    /// The snapshot this machine last pushed.
+    /// Answers the question the tool exists for: does this work exist anywhere but on this disk?
     /// </summary>
-    /// <remarks>
-    /// Recorded so weft can answer the one question the whole tool exists for:
-    /// does this work exist anywhere but on this disk? Without it the answer is a
-    /// guess, and a guess in that direction is how a branch ends up on exactly one
-    /// drive with the notes describing it as shipped.
-    /// </remarks>
     private string PushedPath => Path.Combine(metaDir, "PUSHED");
 
     public ChunkId? ReadPushed()
@@ -58,18 +48,11 @@ public sealed class RefStore(string metaDir)
         File.Move(temp, PushedPath, overwrite: true);
     }
 
-    // ---------- what other machines had, last time we looked ----------
-
     private string RemoteHeadsPath => Path.Combine(metaDir, "REMOTE_HEADS");
 
-    /// <summary>
-    /// Records where each other machine stood, by LOCAL snapshot id.
-    /// </summary>
+    /// <summary>By LOCAL snapshot id.</summary>
     /// <remarks>
-    /// Written by a pull, which is the only moment both names of a snapshot are
-    /// known at once: the keyed one the server files it under, and the one it has
-    /// here. Recording it means a merge needs no network at all, and the division
-    /// stays honest: pull fetches, merge reconciles.
+    /// Written by a pull, the only moment both names are known, so a merge needs no network.
     /// </remarks>
     public void WriteRemoteHeads(IReadOnlyList<RemoteHead> heads)
     {
@@ -93,7 +76,7 @@ public sealed class RefStore(string metaDir)
     }
 }
 
-/// <summary>Where another machine stood at the last pull.</summary>
+/// <summary>At the last pull.</summary>
 public sealed record RemoteHead(
     [property: JsonPropertyName("machineId")] string MachineId,
     [property: JsonPropertyName("machineName")] string MachineName,

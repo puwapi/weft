@@ -2,36 +2,28 @@ using Weft.Core.Ignore;
 
 namespace Weft.Core.Git;
 
-/// <summary>What one pass over the tree found.</summary>
 public sealed record TreeWalkResult
 {
     /// <summary>Directories holding a '.git' entry, relative to the root, '/'-separated.</summary>
     public required IReadOnlyList<string> CheckoutRoots { get; init; }
 
-    /// <summary>Files outside every checkout that the policy admits.</summary>
+    /// <summary>Outside every checkout, admitted by the policy.</summary>
     public required IReadOnlyList<string> LooseFiles { get; init; }
 
-    /// <summary>Paths the confidentiality set refused. Reported, never snapshotted.</summary>
+    /// <summary>Refused by the confidentiality set: reported, never snapshotted.</summary>
     public required IReadOnlyList<string> Refused { get; init; }
 
-    /// <summary>Directories pruned without being entered. Diagnostic only.</summary>
+    /// <summary>Diagnostic only.</summary>
     public required int PrunedDirectories { get; init; }
 
-    /// <summary>Entries actually looked at. Compare against the tree's true size.</summary>
+    /// <summary>Compare against the tree's true size.</summary>
     public required int VisitedEntries { get; init; }
 }
 
-/// <summary>
-/// One pass over the tree that classifies everything it meets.
-/// </summary>
 /// <remarks>
-/// <para>A single walk yields both categories on purpose. Walking twice, once for
-/// repositories and once for loose files, would double the syscall cost of the
-/// most expensive operation weft performs.</para>
-///
-/// <para>The walk stops at any directory holding a '.git' entry and does not
-/// descend: everything below belongs to git, which weft asks directly. That is
-/// what turns 1.8 million filesystem entries into a few thousand.</para>
+/// One walk yields both categories: two would double the most expensive operation. It stops
+/// at any '.git' entry, since git is asked directly: 1.8 million entries become a few
+/// thousand.
 /// </remarks>
 public sealed class TreeWalk
 {
@@ -52,9 +44,7 @@ public sealed class TreeWalk
         var pruned = 0;
         var visited = 0;
 
-        // Explicit stack rather than recursion: a symlink cycle or a pathological
-        // tree must not take the process down with a stack overflow, which is
-        // uncatchable in .NET.
+        // Explicit stack: a stack overflow is uncatchable in .NET, and a cycle must not cause one.
         var stack = new Stack<string>();
         stack.Push("");
 
@@ -72,9 +62,7 @@ public sealed class TreeWalk
             }
             catch (Exception e) when (e is UnauthorizedAccessException or DirectoryNotFoundException or IOException)
             {
-                // A directory that vanished or is unreadable is skipped, not
-                // fatal. Scans run against a live tree; a build deleting its own
-                // output mid-walk is normal, not an error.
+                // The tree is live: a directory deleted mid-walk is skipped, not fatal.
                 continue;
             }
 
@@ -86,35 +74,23 @@ public sealed class TreeWalk
             {
                 visited++;
 
-                // '.git' is a directory in a repository and a FILE in a linked
-                // worktree. Testing only for the directory misses every worktree,
-                // and their contents would then be snapshotted as loose files.
+                // '.git' is a FILE in a linked worktree: testing only for a directory would snapshot every
+                // worktree as loose files.
                 if (e.Name == ".git") { isCheckout = true; continue; }
 
-                // weft's own metadata, skipped structurally rather than by a rule
-                // the user could remove.
-                //
-                // Without this, the second snapshot walks the object store that
-                // the first one wrote and stores it inside itself: every snapshot
-                // then roughly doubles the store, and the growth looks like real
-                // content because it is real content, just already recorded.
-                // Found by running two snapshots in a row, not by reading.
+                // weft's own metadata, skipped structurally rather than by a removable rule: otherwise each
+                // snapshot stores the previous one's object store inside itself and doubles it.
                 if (rel.Length == 0 && e.Name == Workspace.WeftRoot.MetaDir) continue;
 
-                // Companion files a pending merge left beside a conflict, and the
-                // temp files a write is using. Skipped structurally rather than by
-                // a rule: snapshotting them would record the other machine's
-                // version as a new file of our own, and pushing that would send
-                // the conflict to everybody.
+                // Merge companions and write temp files, skipped structurally: snapshotting them would
+                // record the other machine's version as ours and push the conflict to everybody.
                 if (e.Name.EndsWith(Merge.MergeApplier.TheirsSuffix, StringComparison.Ordinal)
                     || e.Name.EndsWith(Merge.MergeApplier.BaseSuffix, StringComparison.Ordinal)
                     || e.Name.EndsWith(".weft-tmp", StringComparison.Ordinal)) continue;
 
                 var child = rel.Length == 0 ? e.Name : $"{rel}/{e.Name}";
 
-                // A symlinked directory is recorded as a file entry and never
-                // followed: following them turns a cycle into an infinite walk
-                // and duplicates content that already lives elsewhere.
+                // A symlinked directory is a file entry, never followed: cycles and duplicated content.
                 var isDir = e is DirectoryInfo && !e.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
                 if (isDir) subdirs.Add(child); else files.Add(child);
@@ -122,7 +98,7 @@ public sealed class TreeWalk
 
             if (isCheckout)
             {
-                // Below this point is git's business. Do not descend.
+                // Below this is git's business.
                 checkouts.Add(rel.Length == 0 ? "." : rel);
                 continue;
             }

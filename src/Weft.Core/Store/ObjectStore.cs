@@ -3,7 +3,7 @@ using System.IO.Compression;
 
 namespace Weft.Core.Store;
 
-/// <summary>Raised when a stored object does not hash to the name it is filed under.</summary>
+/// <summary>A stored object does not hash to the name it is filed under.</summary>
 public sealed class CorruptObjectException(ChunkId expected, ChunkId actual)
     : Exception($"object '{expected}' hashes to '{actual}': the store is corrupt at this object")
 {
@@ -11,19 +11,10 @@ public sealed class CorruptObjectException(ChunkId expected, ChunkId actual)
     public ChunkId Actual { get; } = actual;
 }
 
-/// <summary>
-/// Content-addressed chunk storage on disk.
-/// </summary>
 /// <remarks>
-/// <para>An object's name is the SHA-256 of its <em>uncompressed</em> bytes, so
-/// every read can re-derive it and confirm what came back is what was asked for.
-/// That makes silent corruption impossible to serve: at 3 GB/s the check costs
-/// microseconds on an 8 KB chunk, and a sync tool that hands back quietly wrong
-/// bytes is worse than one that stops.</para>
-///
-/// <para>Writes are atomic by temp-file and rename. A process killed mid-write
-/// leaves a temp file, never a truncated object under a real name, which would
-/// be indistinguishable from corruption forever after.</para>
+/// Named by the SHA-256 of the UNCOMPRESSED bytes, re-derived on every read: quietly wrong
+/// bytes are worse than a stop, and the check costs microseconds. Writes are temp-file and
+/// rename, so a killed write never leaves a truncated object under a real name.
 /// </remarks>
 public sealed class ObjectStore
 {
@@ -33,9 +24,8 @@ public sealed class ObjectStore
     private const int HeaderLength = 8;
 
     /// <summary>
-    /// Compression is kept only when it saves at least this much. Below it, the
-    /// decompression cost on every future read buys nothing, and content that is
-    /// already compressed (images, archives, media) usually grows.
+    /// Below this saving, decompressing on every read buys nothing, and already compressed
+    /// content (images, archives) usually grows.
     /// </summary>
     private const double WorthCompressing = 0.95;
 
@@ -50,7 +40,6 @@ public sealed class ObjectStore
         Directory.CreateDirectory(_tempDir);
     }
 
-    /// <summary>Where an object lives.</summary>
     public string PathOf(ChunkId id)
     {
         var hex = id.ToString();
@@ -59,11 +48,7 @@ public sealed class ObjectStore
 
     public bool Contains(ChunkId id) => File.Exists(PathOf(id));
 
-    /// <summary>
-    /// Stores content and returns its id. Storing something already present is a
-    /// no-op, which is what makes deduplication fall out of the design rather
-    /// than needing a separate index.
-    /// </summary>
+    /// <summary>Storing what is already present is a no-op: deduplication without an index.</summary>
     public ChunkId Put(ReadOnlySpan<byte> content)
     {
         var id = ChunkId.Of(content);
@@ -81,9 +66,7 @@ public sealed class ObjectStore
         }
         catch (IOException)
         {
-            // Another process stored the same content first. That is the normal
-            // outcome of two concurrent writers, not an error: the content is
-            // identical by construction, since the name IS the hash.
+            // Another writer stored it first: identical by construction, since the name IS the hash.
             if (!File.Exists(final)) throw;
         }
         finally
@@ -94,7 +77,6 @@ public sealed class ObjectStore
         return id;
     }
 
-    /// <summary>Reads content back, verifying it against the name it was filed under.</summary>
     /// <exception cref="CorruptObjectException">The bytes on disk no longer hash to their name.</exception>
     public byte[] Get(ChunkId id)
     {
@@ -107,7 +89,7 @@ public sealed class ObjectStore
         return content;
     }
 
-    /// <summary>Reads without verifying. Only for a caller that is about to verify itself.</summary>
+    /// <summary>Only for a caller that is about to verify itself.</summary>
     public byte[] GetUnverified(ChunkId id) => Decode(File.ReadAllBytes(PathOf(id)));
 
     private static byte[] Encode(ReadOnlySpan<byte> content)
@@ -120,9 +102,8 @@ public sealed class ObjectStore
             using (var z = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true))
                 z.Write(content);
 
-            // Measured on real source at 30.8%, which is why compression is on by
-            // default; kept per-object so that incompressible content does not
-            // pay for it twice, in size and on every read.
+            // 30.8% saved on real source, hence on by default; decided per object so incompressible
+            // content does not pay twice.
             if (ms.Length < content.Length * WorthCompressing) deflated = ms.ToArray();
         }
 
@@ -180,7 +161,7 @@ public sealed class ObjectStore
         catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>How much the store holds. Walks the tree, so not for a hot path.</summary>
+    /// <summary>Walks the tree: not for a hot path.</summary>
     public (int Objects, long Bytes) Measure()
     {
         var count = 0;

@@ -4,29 +4,19 @@ namespace Weft.Core.Release;
 public sealed record SwapObstacle(string Reason, string? Remedy = null);
 
 /// <summary>
-/// Replaces the binary that is currently running.
+/// On Unix a rename replaces the path while the running process keeps its inode. On Windows
+/// the running file cannot be written or deleted but can be RENAMED: it is moved aside, and
+/// removed at the next start.
 /// </summary>
-/// <remarks>
-/// <para>The two systems disagree about whether that is even allowed, and the
-/// difference is the whole of this file.</para>
-///
-/// <para>On Unix a rename replaces the path while the running process keeps the
-/// inode it started from, so the swap is one atomic call and the process carries
-/// on unbothered. On Windows the file is locked for writing and deletion, but
-/// <em>renaming</em> it is permitted: the running binary is moved aside, the new
-/// one takes its name, and the old one is removed the next time weft starts,
-/// when nothing holds it.</para>
-/// </remarks>
 public static class BinarySwap
 {
-    /// <summary>What a superseded binary is renamed to while it is still running.</summary>
+    /// <summary>Name of a superseded binary still running.</summary>
     public const string OldSuffix = ".weft-old";
 
     /// <summary>Whether this process is a published binary that can replace itself.</summary>
     /// <remarks>
-    /// Running through 'dotnet run' means the executable is the dotnet host, and
-    /// replacing that would be replacing the user's SDK. Refusing with a reason
-    /// beats overwriting something nobody asked about.
+    /// Under 'dotnet run' the executable is the dotnet host: replacing it would replace the
+    /// user's SDK.
     /// </remarks>
     public static SwapObstacle? CanReplace(string target)
     {
@@ -39,10 +29,8 @@ public static class BinarySwap
                 "this is running through the .NET host rather than as an installed binary",
                 "build and install it, or use the installer");
 
-        // Probed by writing rather than by reading permissions. The permission
-        // bits are only part of the answer: an immutable flag, a read-only mount
-        // or a directory that denies writes all produce a file that looks
-        // writable and is not.
+        // Probed by writing: an immutable flag, a read-only mount or a denying directory all look
+        // writable from the permission bits.
         var probe = target + ".weft-write-probe";
         try
         {
@@ -64,14 +52,11 @@ public static class BinarySwap
         }
     }
 
-    /// <summary>Puts <paramref name="staged"/> in place of <paramref name="target"/>.</summary>
     public static void Replace(string target, string staged)
     {
         if (!OperatingSystem.IsWindows())
         {
-            // The executable bit is set here rather than assumed from the
-            // download: a file fetched over HTTP arrives 0644 whatever it was on
-            // the machine that built it.
+            // Set here: a file fetched over HTTP arrives 0644 whatever it was at build time.
             File.SetUnixFileMode(staged,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                 UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
@@ -83,8 +68,7 @@ public static class BinarySwap
 
         var aside = target + OldSuffix;
 
-        // A leftover from a previous update would make the rename below fail, and
-        // the failure would look like the new problem rather than the old one.
+        // A leftover would make the rename fail and look like a new problem.
         try { if (File.Exists(aside)) File.Delete(aside); } catch (IOException) { }
 
         File.Move(target, aside, overwrite: true);
@@ -95,22 +79,16 @@ public static class BinarySwap
         }
         catch
         {
-            // Put the running binary back. Leaving the path empty because an
-            // update half-succeeded would uninstall weft.
+            // Put the running binary back: an empty path after a half update would uninstall weft.
             try { File.Move(aside, target, overwrite: false); } catch (IOException) { }
             throw;
         }
     }
 
-    /// <summary>
-    /// Removes a binary left aside by an earlier update on Windows.
-    /// </summary>
     /// <returns>True when something was cleaned up.</returns>
     /// <remarks>
-    /// Called at start-up. The file cannot be deleted while it is running, so the
-    /// deletion has to happen in a later process, and a failure here is not worth
-    /// mentioning: it means the previous binary is somehow still in use, and it
-    /// will be tried again next time.
+    /// At start-up, since a running file cannot be deleted. A failure means it is still in use:
+    /// silent, retried next time.
     /// </remarks>
     public static bool CleanupLeftovers(string target)
     {

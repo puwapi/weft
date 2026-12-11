@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 
 namespace Weft.Core.Git;
 
-/// <summary>Resolves the checkout roots found by <see cref="TreeWalk"/> into repositories.</summary>
 public sealed class RepoDiscovery
 {
     private readonly string _root;
@@ -14,15 +13,10 @@ public sealed class RepoDiscovery
         _git = git;
     }
 
-    /// <summary>
-    /// Turns checkout paths into repositories, grouping every linked worktree
-    /// under the repository it views, and pulling in worktrees that live outside
-    /// the weft root.
-    /// </summary>
-    /// <param name="checkoutRoots">Paths relative to the root, as returned by the walk.</param>
+    /// <summary>Groups linked worktrees under their repository, including those outside the root.</summary>
+    /// <param name="checkoutRoots">Relative to the root, as returned by the walk.</param>
     /// <param name="maxParallel">
-    /// Measured on the reference tree: 49 repositories resolve in about 100 ms at
-    /// 8 fronts, and 16 buys nothing. The work is process startup, not CPU.
+    /// 49 repositories resolve in ~100 ms at 8; 16 buys nothing, the cost is process startup.
     /// </param>
     public async Task<IReadOnlyList<Repository>> ResolveAsync(
         IReadOnlyList<string> checkoutRoots,
@@ -41,15 +35,12 @@ public sealed class RepoDiscovery
                 if (c is not null) found.Add(c);
             }).ConfigureAwait(false);
 
-        // Group by the shared git directory: that, and not the path, is what
-        // identifies a repository. Two paths with the same common dir are two
-        // views of one repository.
+        // Grouped by the shared git directory, not the path: that identifies a repository.
         var byCommonDir = found.GroupBy(c => c.CommonDir, StringComparer.Ordinal)
                                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
-        // Ask each repository for its full worktree list. This is the only way to
-        // learn about trees outside the weft root, which the walk cannot see and
-        // weft cannot sync, but whose existence the user needs to know about.
+        // Only the worktree list reveals trees outside the root: weft cannot sync them, but the
+        // user needs to know they exist.
         await Parallel.ForEachAsync(
             byCommonDir.Keys.ToList(),
             new ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = ct },
@@ -101,8 +92,7 @@ public sealed class RepoDiscovery
 
     private async Task<Checkout?> ResolveOneAsync(string absolutePath, CancellationToken ct)
     {
-        // One invocation for both values: process startup dominates the cost, so
-        // asking twice would double the price of discovery.
+        // One invocation for both values: process startup dominates.
         var r = await _git.RunAsync(absolutePath, ct,
             "rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir").ConfigureAwait(false);
 
@@ -120,14 +110,13 @@ public sealed class RepoDiscovery
             AbsolutePath = absolutePath,
             CommonDir = commonDir,
 
-            // A linked worktree's git dir is '<common>/worktrees/<name>'; the
-            // primary's git dir IS the common dir. Comparing the two is what
-            // separates a repository from a view of it.
+            // A linked worktree's git dir is '<common>/worktrees/<name>'; the primary's IS the common
+            // dir.
             IsPrimary = string.Equals(gitDir, commonDir, StringComparison.Ordinal),
         };
     }
 
-    /// <summary>Path relative to the weft root, or null when it lies outside.</summary>
+    /// <summary>Null when outside the weft root.</summary>
     private string? ToRelative(string absolute)
     {
         var rel = Path.GetRelativePath(_root, absolute);

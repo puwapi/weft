@@ -1,6 +1,5 @@
 namespace Weft.Core.Ui;
 
-/// <summary>Which screen the user is on.</summary>
 public enum UiScreen
 {
     /// <summary>Machines, and anything that wants attention.</summary>
@@ -13,7 +12,7 @@ public enum UiScreen
     Diff,
 }
 
-/// <summary>Why something is on the attention list, worst first.</summary>
+/// <summary>Worst first.</summary>
 public enum AttentionKind
 {
     /// <summary>Uncommitted work that exists on this disk and nowhere else.</summary>
@@ -39,7 +38,7 @@ public sealed record AttentionRow(AttentionKind Kind, string Subject, string Det
 public sealed record ConflictRow(
     string Path, string Reason, IReadOnlyList<string> Ours, IReadOnlyList<string> Theirs);
 
-/// <summary>Everything the screen draws from. Loaded once, replaced on reload.</summary>
+/// <summary>Loaded once, replaced on reload.</summary>
 public sealed record UiData
 {
     public required string WorkspacePath { get; init; }
@@ -62,15 +61,9 @@ public sealed record UiData
     };
 }
 
-/// <summary>
-/// The whole interface, as a value.
-/// </summary>
 /// <remarks>
-/// Held apart from both the drawing and the key loop on purpose. A terminal
-/// interface that mixes state, rendering and input can only be checked by
-/// watching it, and watching it is exactly what could not be done for the library
-/// this one was chosen over. Keeping the state machine pure means every navigation
-/// rule, every clamp and every resolution is a unit test.
+/// Kept apart from drawing and the key loop, so every navigation rule is a unit test rather
+/// than something checked by watching the terminal.
 /// </remarks>
 public sealed record UiState
 {
@@ -78,7 +71,7 @@ public sealed record UiState
 
     public UiScreen Screen { get; init; } = UiScreen.Overview;
 
-    /// <summary>Selected row on the current list screen.</summary>
+    /// <summary>On the current list screen.</summary>
     public int Selected { get; init; }
 
     /// <summary>First visible row on the diff screen.</summary>
@@ -97,14 +90,12 @@ public sealed record UiState
     {
         Data = data,
 
-        // Opening straight on the conflicts when there are any: they are the only
-        // thing here that blocks work, and a screen that makes the user navigate
-        // to the problem buries it.
+        // Opens on the conflicts when there are any: the only thing here that blocks work.
         Screen = data.Conflicts.Count > 0 ? UiScreen.Conflicts : UiScreen.Overview,
     };
 }
 
-/// <summary>Keys the interface understands, named by intent rather than by keycap.</summary>
+/// <summary>Named by intent rather than by keycap.</summary>
 public enum UiKey
 {
     None, Up, Down, PageUp, PageDown, Home, End,
@@ -112,7 +103,7 @@ public enum UiKey
     TakeOurs, TakeTheirs, NextScreen,
 }
 
-/// <summary>Something the loop must do in the world. Returned, never performed here.</summary>
+/// <summary>Returned, never performed here.</summary>
 public abstract record UiCommand
 {
     /// <summary>Keep this machine's version of a conflicted file.</summary>
@@ -121,9 +112,7 @@ public abstract record UiCommand
     /// <summary>Replace it with the other machine's version.</summary>
     public sealed record TakeTheirs(string Path) : UiCommand;
 
-    /// <summary>Read the workspace again.</summary>
     public sealed record Reload : UiCommand;
 }
 
-/// <summary>The state after a key, and anything the loop has to carry out.</summary>
 public sealed record UiStep(UiState State, UiCommand? Command = null);
