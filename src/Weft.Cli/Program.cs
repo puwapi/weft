@@ -10,9 +10,8 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        // Windows cannot delete a running executable, so an update leaves the
-        // previous binary beside the new one and the next process clears it.
-        // Silent by design: it is bookkeeping, not news.
+        // Windows cannot delete a running executable: the next process clears the previous one,
+        // silently, since it is bookkeeping.
         if (Environment.ProcessPath is { } self) BinarySwap.CleanupLeftovers(self);
 
         var root = new Option<string?>("--root", "-C")
@@ -61,7 +60,7 @@ internal static class Program
         snapshot.SetAction((pr, ct) => SnapshotCommand.RunAsync(
             pr.GetValue(snapRoot), pr.GetValue(snapVerbose), pr.GetValue(noCarry), ct));
 
-        // ---- key ----
+        // key
         var keyRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
         var reveal = new Option<bool>("--reveal") { Description = "Print the key itself, not just its fingerprint." };
         var keyShow = new Command("show", "Show which workspace key this machine holds.") { keyRoot, reveal };
@@ -74,7 +73,7 @@ internal static class Program
 
         var key = new Command("key", "The secret that keeps the server from reading your files.") { keyShow, keySet };
 
-        // ---- remote ----
+        // remote
         var remoteUrl = new Argument<string>("url") { Description = "Base URL of the weft server." };
         var join = new Option<string>("--join") { Description = "Join secret the server was configured with.", Required = true };
         var remoteRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
@@ -125,7 +124,7 @@ internal static class Program
             remoteAdd, remoteMachines, remoteRevoke, remoteGc,
         };
 
-        // ---- push and pull ----
+        // push and pull
         var pushRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
         var push = new Command("push", "Send this machine's latest snapshot to the server.") { pushRoot };
         push.SetAction((pr, ct) => RemoteCommands.PushAsync(pr.GetValue(pushRoot), ct));
@@ -134,7 +133,7 @@ internal static class Program
         var pull = new Command("pull", "Fetch what other machines have recorded. Writes nothing into your working tree.") { pullRoot };
         pull.SetAction((pr, ct) => RemoteCommands.PullAsync(pr.GetValue(pullRoot), ct));
 
-        // ---- merge ----
+        // merge
         var mergeRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
         var from = new Option<string?>("--from") { Description = "Which machine to merge with, by name." };
         var cont = new Option<bool>("--continue") { Description = "Finish a merge whose conflicts you have settled." };
@@ -148,7 +147,7 @@ internal static class Program
         merge.SetAction((pr, ct) => MergeCommand.RunAsync(
             pr.GetValue(mergeRoot), pr.GetValue(from), pr.GetValue(cont), pr.GetValue(abort), ct));
 
-        // ---- carry and land ----
+        // carry and land
         var carryRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
         var carry = new Command("carry", "Show which uncommitted work exists on this disk and nowhere else.") { carryRoot };
         carry.SetAction((pr, ct) => CarryCommands.CarryAsync(pr.GetValue(carryRoot), ct));
@@ -169,12 +168,12 @@ internal static class Program
             pr.GetValue(landRoot), pr.GetValue(landFrom), pr.GetValue(landRepo),
             pr.GetValue(landForce), pr.GetValue(land3Way), pr.GetValue(landDry), ct));
 
-        // ---- tui ----
+        // tui
         var tuiRoot = new Option<string?>("--root", "-C") { Description = "Workspace directory." };
         var tui = new Command("tui", "Full-screen view: what wants attention, and settle conflicts side by side.") { tuiRoot };
         tui.SetAction((pr, ct) => TuiApp.RunAsync(pr.GetValue(tuiRoot), ct));
 
-        // ---- up ----
+        // up
         var checkOnly = new Option<bool>("--check") { Description = "Say what is available and change nothing." };
         var upForce = new Option<bool>("--force") { Description = "Install the published version even if this one is the same or newer." };
 

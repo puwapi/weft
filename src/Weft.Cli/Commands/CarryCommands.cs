@@ -5,10 +5,9 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Uncommitted work: what is at risk here, and how to put it down elsewhere.</summary>
 internal static class CarryCommands
 {
-    // ---------- carry: is my work anywhere but on this disk? ----------
+    // carry: is my work anywhere but on this disk?
 
     public static async Task<int> CarryAsync(string? rootOverride, CancellationToken ct)
     {
@@ -30,8 +29,7 @@ internal static class CarryCommands
             ? []
             : Snapshot.Parse(store.Get(head.Value)).Carried;
 
-        // What is on disk RIGHT NOW, which is not the same as what the last
-        // snapshot recorded. The gap between the two is exactly the work that
+        // What is on disk NOW, not what the last snapshot recorded: the gap is the work that
         // exists nowhere else.
         var walk = new TreeWalk(root.Path, root.Policy).Run(ct);
         var repos = await new RepoDiscovery(root.Path, git).ResolveAsync(walk.CheckoutRoots, ct: ct).ConfigureAwait(false);
@@ -89,7 +87,7 @@ internal static class CarryCommands
         return 0;
     }
 
-    // ---------- land: put someone else's work down here ----------
+    // land: put someone else's work down here
 
     public static async Task<int> LandAsync(
         string? rootOverride, string? fromMachine, string? repoFilter, bool force, bool threeWay,
@@ -202,10 +200,8 @@ internal static class CarryCommands
 
         var dir = Path.Combine(root.Path, work.RepoPath.Replace('/', Path.DirectorySeparatorChar));
 
-        // Refusing a dirty tree is the single most important check here. Applying
-        // a patch on top of somebody else's uncommitted changes is exactly the
-        // gesture this whole feature exists to make unnecessary, and doing it by
-        // accident would destroy the work it was meant to protect.
+        // A dirty tree is refused: patching over someone's uncommitted changes would destroy the
+        // work this feature exists to protect.
         if (target.DirtyFiles > 0 && !force)
         {
             Refuse($"{target.DirtyFiles} uncommitted file(s) here already",
@@ -226,9 +222,7 @@ internal static class CarryCommands
         var check = await capture.CheckAsync(dir, patch, threeWay, ct).ConfigureAwait(false);
         if (!check.Ok)
         {
-            // Checked before applying, always. 'git apply' is all-or-nothing, but
-            // only if it never starts: reporting the reason beforehand is what
-            // keeps a refusal from becoming a half-applied tree.
+            // Checked before applying, always: 'git apply' is all-or-nothing only if it never starts.
             Refuse("the patch does not apply cleanly",
                 FirstLine(check.StdErr) + (threeWay ? "" : "  (try --3way)"));
             return false;
@@ -251,8 +245,7 @@ internal static class CarryCommands
         AnsiConsole.MarkupLine($"  [green]landed[/]  [bold]{Markup.Escape(work.RepoPath)}[/]  "
             + $"[dim]{work.ChangedFiles} file(s) from {Markup.Escape(Branch(work))}[/]");
 
-        // Said plainly rather than left to be discovered. Someone who staged work
-        // on the other machine will look for it in the index here and not find it.
+        // Said plainly: staged work from the other machine will not be found in the index here.
         if (work.StagedFiles > 0)
             AnsiConsole.MarkupLine($"          [dim]{work.StagedFiles} file(s) were staged there; "
                 + "everything landed unstaged here.[/]");

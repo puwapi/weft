@@ -5,13 +5,7 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>
-/// Reports what weft sees: repositories, worktrees, loose files, refusals.
-/// </summary>
-/// <remarks>
-/// Read-only by design. It is the command to reach for when something looks
-/// wrong, so it must never be the command that changes anything.
-/// </remarks>
+/// <summary>Read-only by design: the command to reach for when something looks wrong.</summary>
 internal static class ScanCommand
 {
     public static async Task<int> RunAsync(string? rootOverride, bool verbose, CancellationToken ct)
@@ -65,9 +59,8 @@ internal static class ScanCommand
         summary.AddRow("git", $"[dim]{gitMs} ms[/]");
         AnsiConsole.Write(summary);
 
-        // Trees that cannot be synced, or that the OS may delete. This is the
-        // section the whole command exists for: a branch living only in a temp
-        // directory is invisible everywhere else.
+        // The section the command exists for: a branch living only in a temp directory is
+        // invisible everywhere else.
         var volatiles = repos.SelectMany(r => r.Volatile).ToList();
         var external = repos.SelectMany(r => r.External).Where(c => !c.IsVolatile).ToList();
 

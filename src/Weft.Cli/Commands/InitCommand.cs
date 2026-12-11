@@ -5,7 +5,6 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Creates a workspace: rule files, metadata directory, machine identity.</summary>
 internal static class InitCommand
 {
     public static Task<int> RunAsync(string? rootOverride, string? machineName, bool force, CancellationToken ct)
@@ -21,9 +20,7 @@ internal static class InitCommand
             return Task.FromResult(1);
         }
 
-        // The identity is loaded, not minted, when one already exists. Minting a
-        // second id for a machine the remote already knows would orphan
-        // everything it had pushed.
+        // Loaded, not minted, if it exists: a second id would orphan everything already pushed.
         var machine = MachineStore.LoadOrMint(machineName);
         var reusedIdentity = machineName is null || machine.Name == machineName;
 

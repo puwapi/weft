@@ -5,7 +5,6 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Records the state of the workspace.</summary>
 internal static class SnapshotCommand
 {
     public static async Task<int> RunAsync(string? rootOverride, bool verbose, bool noCarry, CancellationToken ct)
@@ -49,14 +48,7 @@ internal static class SnapshotCommand
         return 0;
     }
 
-    /// <summary>
-    /// Refuses the snapshot and says exactly where the credential is.
-    /// </summary>
-    /// <remarks>
-    /// Blocking rather than warning. A warning that does not stop anything is read
-    /// once and then never again, and the two mistakes do not cost the same: a
-    /// blocked snapshot is fixed in seconds, a key that reached the server is not.
-    /// </remarks>
+    /// <summary>Blocks and says exactly where the credential is.</summary>
     private static int ReportSecrets(SecretsFoundException e)
     {
         AnsiConsole.WriteLine();
@@ -82,9 +74,7 @@ internal static class SnapshotCommand
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[dim]Everything recorded reaches the server, so this is the last place to catch it.[/]");
 
-        // '--no-carry' is offered only when it would actually help. Suggesting it
-        // for a loose file sends someone to a flag that changes nothing, and the
-        // second refusal then reads as if the tool were broken.
+        // '--no-carry' only when it would help: for a loose file it changes nothing.
         AnsiConsole.MarkupLine(e.Findings.All(h => h.Origin == SecretOrigin.CarriedWork)
             ? "[dim]Take it out of the file, or run [bold]weft snapshot --no-carry[/] to record everything "
               + "except uncommitted work.[/]"
@@ -119,9 +109,8 @@ internal static class SnapshotCommand
             ? "[dim]nothing[/]"
             : $"[green]+{d.Added.Count}[/] [yellow]~{d.Changed.Count}[/] [red]-{d.Removed.Count}[/]");
 
-        // The number that says whether the design works: what a push would send,
-        // against what the workspace actually holds. Content only; the manifest
-        // is reported beside it so the share cannot exceed 100%.
+        // What a push would send against what the workspace holds: content only, the manifest
+        // beside it, so the share cannot exceed 100%.
         var share = r.Snapshot.TotalBytes == 0 ? 0 : (double)r.NewBytes / r.Snapshot.TotalBytes;
         t.AddRow("To send", r.NewChunks == 0 && r.ManifestBytes == 0 && r.CarriedBytes == 0
             ? "[dim]nothing new[/]"
@@ -137,9 +126,7 @@ internal static class SnapshotCommand
 
         AnsiConsole.Write(t);
 
-        // Uncommitted work, the failure this tool exists for. Reported every time,
-        // not only when asked: a branch that lives on one disk is invisible
-        // precisely because nobody thought to look.
+        // Reported every time: a branch on one disk is invisible because nobody thought to look.
         var carried = r.Carried;
         if (carried.Count > 0)
         {
