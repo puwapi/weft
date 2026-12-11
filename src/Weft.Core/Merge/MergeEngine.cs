@@ -24,13 +24,12 @@ public enum MergeAction
     Conflict,
 }
 
-/// <summary>One path's outcome.</summary>
 public sealed record MergeItem
 {
     public required string Path { get; init; }
     public required MergeAction Action { get; init; }
 
-    /// <summary>Content to write, for <see cref="MergeAction.TakeTheirs"/> and <see cref="MergeAction.Write"/>.</summary>
+    /// <summary>For <see cref="MergeAction.TakeTheirs"/> and <see cref="MergeAction.Write"/>.</summary>
     public byte[]? Content { get; init; }
 
     /// <summary>Set when the resolution was not obvious, so it never happens silently.</summary>
@@ -39,17 +38,15 @@ public sealed record MergeItem
     /// <summary>Why a person has to look.</summary>
     public string? ConflictReason { get; init; }
 
-    /// <summary>The two versions, kept so a conflict can be shown and resolved.</summary>
+    /// <summary>Kept so a conflict can be shown and resolved.</summary>
     public IReadOnlyList<Diff3Conflict> Regions { get; init; } = [];
 }
 
-/// <summary>A repository the two machines see differently. Reported, never acted on.</summary>
-/// <param name="Path">Checkout path.</param>
-/// <param name="Ours">This machine's state, null when the repository is absent here.</param>
-/// <param name="Theirs">The other machine's state.</param>
+/// <summary>Reported, never acted on.</summary>
+/// <param name="Ours">Null when the repository is absent here.</param>
 public sealed record RepoDivergence(string Path, RepoState? Ours, RepoState? Theirs)
 {
-    /// <summary>The repository exists there and not here. The one case worth acting on.</summary>
+    /// <summary>The one case worth acting on.</summary>
     public bool MissingHere => Ours is null && Theirs is not null;
 
     public bool DifferentBranch =>
@@ -59,14 +56,14 @@ public sealed record RepoDivergence(string Path, RepoState? Ours, RepoState? The
         Ours is not null && Theirs is not null && Ours.Head != Theirs.Head;
 }
 
-/// <summary>The whole merge, decided but not yet applied.</summary>
+/// <summary>Decided but not yet applied.</summary>
 public sealed record MergeOutcome
 {
     public required ChunkId? Base { get; init; }
     public required ChunkId Ours { get; init; }
     public required ChunkId Theirs { get; init; }
 
-    /// <summary>True when one side already contains the other: nothing to merge.</summary>
+    /// <summary>One side already contains the other.</summary>
     public required bool FastForward { get; init; }
 
     public required IReadOnlyList<MergeItem> Items { get; init; }
@@ -77,18 +74,10 @@ public sealed record MergeOutcome
     public bool Clean => !Conflicts.Any();
 }
 
-/// <summary>
-/// Decides what a merge should do. Decides only: nothing here touches disk.
-/// </summary>
 /// <remarks>
-/// <para>Computing the whole plan before applying any of it is what makes the
-/// conflict rule enforceable. A merge that wrote as it went would leave half a
-/// merge on disk the moment it met a conflict, and half a merge is worse than
-/// none because it looks finished.</para>
-///
-/// <para>Repository state is reported and never acted on. Two machines on two
-/// branches is not a disagreement to resolve; cloning a repository that exists
-/// only on the other machine is a decision, not a consequence.</para>
+/// Decides only, nothing touches disk: the whole plan before any write is what keeps a
+/// conflict from leaving half a merge that looks finished. Repository state is reported,
+/// never acted on: two branches are not a disagreement, cloning is a decision.
 /// </remarks>
 public sealed class MergeEngine(ObjectStore store)
 {
@@ -98,8 +87,6 @@ public sealed class MergeEngine(ObjectStore store)
     {
         var baseId = _graph.MergeBase(ours, theirs);
 
-        // One side already contains the other. Nothing to reconcile: their work is
-        // already ours, or ours already includes theirs.
         if (_graph.IsAncestorOf(theirs, ours) || _graph.IsAncestorOf(ours, theirs))
             return new MergeOutcome
             {
@@ -142,10 +129,7 @@ public sealed class MergeEngine(ObjectStore store)
         };
     }
 
-    /// <summary>
-    /// The complete table. Every combination of present-or-absent and
-    /// changed-or-not on three sides, with nothing left to a default.
-    /// </summary>
+    /// <summary>Every combination on three sides, with nothing left to a default.</summary>
     private MergeItem Decide(string path, FileEntry? b, FileEntry? o, FileEntry? t)
     {
         var Item = (MergeAction a) => new MergeItem { Path = path, Action = a };
@@ -158,9 +142,8 @@ public sealed class MergeEngine(ObjectStore store)
             if (o is null) return Take(path, t);                                     // they added it
             if (Same(o, t)) return Item(MergeAction.Unchanged);                      // both added the same thing
 
-            // Both created it, differently. There is no ancestor, so the content
-            // merge runs against an empty base: anything the two share still
-            // merges, and only the rest is a conflict.
+            // Both created it differently: merged against an empty base, so whatever they share still
+            // merges.
             return MergeContent(path, [], o, t);
         }
 
@@ -235,10 +218,7 @@ public sealed class MergeEngine(ObjectStore store)
         ConflictReason = reason,
     };
 
-    /// <summary>
-    /// A fast-forward still has to bring their files onto disk, since the store
-    /// holding an object is not the same as the working tree holding the file.
-    /// </summary>
+    /// <summary>Still brings their files to disk: an object in the store is not a file in the tree.</summary>
     private IReadOnlyList<MergeItem> FastForwardItems(ChunkId ours, ChunkId theirs)
     {
         if (_graph.IsAncestorOf(theirs, ours)) return [];   // we are already ahead
@@ -275,12 +255,10 @@ public sealed class MergeEngine(ObjectStore store)
     private static Dictionary<string, FileEntry> Index(Manifest m)
         => m.Entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
 
-    /// <summary>Content is compared by chunk list, never by size or timestamp.</summary>
-    /// <remarks>
-    /// A rebuild rewrites files byte for byte and moves every timestamp. Comparing
-    /// those would report a change on every file a build touched, and a merge full
-    /// of files nobody edited trains people to stop reading it.
-    /// </remarks>
+    /// <summary>
+    /// By chunk list, never size or timestamp: a rebuild moves every timestamp, and a merge full
+    /// of untouched files trains people to stop reading it.
+    /// </summary>
     private static bool Same(FileEntry a, FileEntry b)
     {
         if (a.Executable != b.Executable) return false;

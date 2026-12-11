@@ -1,41 +1,28 @@
 namespace Weft.Core.Ignore;
 
-/// <summary>Result of reading an existing Syncthing '.stignore'.</summary>
 public sealed record StIgnoreImport
 {
-    /// <summary>Rules for '.weftignore'.</summary>
     public required IReadOnlyList<string> Ignore { get; init; }
 
     /// <summary>
-    /// Rules that look confidential and were routed to '.weftnever'.
-    /// Always reported to the user: this is a guess, and a guess that moves a
-    /// rule into a set the user cannot override has to be visible.
+    /// Routed to '.weftnever' by guess, so always reported: a rule moved where it cannot be
+    /// overridden has to be visible.
     /// </summary>
     public required IReadOnlyList<string> Never { get; init; }
 
-    /// <summary>Lines carried over as comments because weft has no equivalent.</summary>
+    /// <summary>Carried as comments: weft has no equivalent.</summary>
     public required IReadOnlyList<string> Unsupported { get; init; }
 }
 
-/// <summary>
-/// Imports an existing Syncthing ignore file.
-/// </summary>
 /// <remarks>
-/// This exists because the first thing anyone adopting weft already has is a
-/// hand-tuned '.stignore'. Re-deriving it from scratch loses intent that took
-/// real incidents to learn, and the rules most worth keeping are exactly the
-/// ones whose reason is no longer obvious.
+/// Adopters already have a hand-tuned '.stignore', whose least obvious rules are the ones
+/// most worth keeping.
 /// </remarks>
 public static class StIgnoreReader
 {
-    /// <summary>
-    /// Substrings that make a rule a candidate for the confidentiality set.
-    /// </summary>
     /// <remarks>
-    /// Deliberately biased towards over-classifying. Putting a rule in 'never'
-    /// that belonged in 'ignore' costs one file not syncing, and the user is told
-    /// and can move it back. The opposite mistake sends a secret to the remote,
-    /// and nobody is told.
+    /// Biased towards over-classifying: a misplaced 'never' costs one file not syncing, and the
+    /// user is told; the opposite sends a secret to the remote, silently.
     /// </remarks>
     private static readonly string[] ConfidentialHints =
     [
@@ -44,21 +31,9 @@ public static class StIgnoreReader
         ".env", ".cer", "audit", "rgpd", "gdpr", "id_rsa", "id_ed25519",
     ];
 
-    /// <summary>
-    /// Words in a section comment that mark everything under it as confidential.
-    /// </summary>
     /// <remarks>
-    /// The intent behind a rule usually lives in the comment above it, not in the
-    /// pattern. A '.stignore' typically reads:
-    ///
-    ///     // Sensitive documents: never propagate these
-    ///     internal-docs/
-    ///     archive.zip
-    ///
-    /// Neither pattern contains a confidential-looking word, so keyword matching
-    /// on the pattern alone loses exactly the rules whose reason was worth
-    /// writing down. Both languages are covered because ignore files are written
-    /// by people, in their own.
+    /// Intent lives in the comment above a rule ('// Sensitive documents'), not in patterns like
+    /// 'internal-docs/'. Both languages are covered: people write these in their own.
     /// </remarks>
     private static readonly string[] SectionHints =
     [
@@ -74,9 +49,7 @@ public static class StIgnoreReader
         var never = new List<string>();
         var unsupported = new List<string>();
 
-        // Whether the comment block most recently seen declares its section
-        // confidential. A blank line ends a section, which is how these files are
-        // laid out in practice.
+        // A blank line ends a section, as these files are laid out in practice.
         var sectionIsConfidential = false;
 
         foreach (var raw in text.Split('\n'))
@@ -104,10 +77,8 @@ public static class StIgnoreReader
                 continue;
             }
 
-            // Syncthing flag prefixes. '(?i)' is case-insensitive matching and
-            // '(?d)' permits deletion; neither has a weft equivalent, so the flag
-            // is dropped and the pattern kept. Dropping the pattern too would
-            // silently lose a rule the user relies on.
+            // '(?i)' and '(?d)' have no weft equivalent: drop the flag, keep the pattern, never lose
+            // the rule.
             var flagged = false;
             while (line.StartsWith("(?", StringComparison.Ordinal))
             {

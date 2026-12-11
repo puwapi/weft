@@ -15,10 +15,7 @@ public sealed record PushResult
     public required long ElapsedMs { get; init; }
     public required bool AlreadyCurrent { get; init; }
 
-    /// <summary>
-    /// False when the server predates push sessions, so it was not told what this
-    /// head needs and cannot collect anything until it is.
-    /// </summary>
+    /// <summary>False on a server without push sessions: it cannot collect until told what the head needs.</summary>
     public required bool Pinned { get; init; }
 }
 
@@ -28,14 +25,9 @@ public sealed record PullResult
     public required int ObjectsFetched { get; init; }
     public required long BytesFetched { get; init; }
     /// <summary>
-    /// What was fetched, with the id that snapshot goes by LOCALLY.
+    /// With the LOCAL id: the server's keyed name would make the snapshot just pushed look like
+    /// another one on the machine that pulls it.
     /// </summary>
-    /// <remarks>
-    /// The local id is carried deliberately. A snapshot has two names: the one it
-    /// has here, and the keyed one the server files it under. Showing the server's
-    /// name to a person makes the snapshot they just pushed look like a different
-    /// one when another machine pulls it.
-    /// </remarks>
     public required IReadOnlyList<(HeadEntry Machine, ChunkId LocalId, Snapshot Snapshot)> Fetched { get; init; }
     public required long ElapsedMs { get; init; }
 }
@@ -51,14 +43,9 @@ public sealed class SyncEngine(
 {
     private readonly ChunkCipher _cipher = new(key);
 
-    /// <summary>
-    /// Sends everything this machine's HEAD depends on, then moves the pointer.
-    /// </summary>
     /// <remarks>
-    /// The pointer moves last, and only after every object it needs is on the
-    /// server. Moving it first would leave other machines following a pointer
-    /// into objects that do not exist, and they would have no way to tell that
-    /// from corruption.
+    /// The pointer moves last: moved first, other machines would follow it into objects that do
+    /// not exist, indistinguishable from corruption.
     /// </remarks>
     public async Task<PushResult> PushAsync(CancellationToken ct = default)
     {
@@ -70,9 +57,7 @@ public sealed class SyncEngine(
         var needed = Reachable(head);
         var byRemote = needed.ToDictionary(c => RemoteId.Of(key, c), c => c);
 
-        // The session is what lets the server keep exactly what this head needs and
-        // collect the rest. Every id goes through it, present or not: the full set
-        // is what becomes the head's pins.
+        // Every id goes through the session, present or not: the full set becomes the head's pins.
         var session = await client.BeginPushAsync(ct).ConfigureAwait(false);
         var missing = session is null
             ? await client.MissingAsync(byRemote.Keys, ct).ConfigureAwait(false)
@@ -96,8 +81,7 @@ public sealed class SyncEngine(
 
         await client.SetHeadAsync(RemoteId.Of(key, head), session, ct).ConfigureAwait(false);
 
-        // Written only after the pointer moved, so it records what the server
-        // really has rather than what we intended to send.
+        // After the pointer moved: what the server really has, not what we meant to send.
         new RefStore(root.MetaPath).WritePushed(head);
 
         return new PushResult
@@ -112,14 +96,9 @@ public sealed class SyncEngine(
         };
     }
 
-    /// <summary>
-    /// Fetches what other machines have recorded, into the local store.
-    /// </summary>
     /// <remarks>
-    /// Deliberately stops at the store. Nothing is written into the working tree,
-    /// because deciding what a file should contain when two machines disagree is
-    /// the merge engine's job, and a pull that quietly overwrote local edits would
-    /// be the single most destructive thing this tool could do.
+    /// Stops at the store: deciding file contents is the merge's job, and a pull that overwrote
+    /// local edits would be the most destructive thing this tool could do.
     /// </remarks>
     public async Task<PullResult> PullAsync(string thisMachineId, CancellationToken ct = default)
     {
@@ -142,8 +121,7 @@ public sealed class SyncEngine(
             fetched.Add((h, localId, snapshot));
         }
 
-        // Recorded now, while both names of each snapshot are in hand. A merge
-        // afterwards needs no network.
+        // While both names of each snapshot are in hand, so a merge needs no network.
         new RefStore(root.MetaPath).WriteRemoteHeads(
             fetched.Select(f => new RemoteHead(
                 f.Item1.MachineId, f.Item1.MachineName, f.Item2.ToString(), DateTimeOffset.UtcNow)).ToList());
@@ -185,10 +163,8 @@ public sealed class SyncEngine(
             bytes += b;
         }
 
-        // The manifest names every content chunk, so it has to arrive before the
-        // rest can be asked for at all. From there the same reachability function
-        // the push uses decides what is needed, which is what keeps the two sides
-        // from drifting apart again.
+        // The manifest names every chunk, so it comes first; then the push's own reachability
+        // function decides what is needed, so the two sides do not drift.
         var manifest = ReadManifest(snapshot);
 
         foreach (var chunk in Reachability.ChunksOf(localId, snapshot, manifest))

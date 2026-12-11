@@ -1,33 +1,21 @@
 namespace Weft.Core.Remote;
 
-/// <summary>The outcome of judging a server URL.</summary>
-/// <param name="Url">The URL to use, normalised. Meaningful only when accepted.</param>
-/// <param name="Refusal">Why it was refused, in terms a person can act on. Null when accepted.</param>
-/// <param name="Warning">Accepted, but with something worth saying out loud.</param>
+/// <param name="Url">Normalised; meaningful only when accepted.</param>
+/// <param name="Refusal">Null when accepted.</param>
+/// <param name="Warning">Accepted, but worth saying out loud.</param>
 public sealed record UrlVerdict(string Url, string? Refusal, string? Warning)
 {
     public bool Ok => Refusal is null;
 }
 
-/// <summary>
-/// Decides whether a server URL is safe to send credentials to.
-/// </summary>
 /// <remarks>
-/// <para>Content is encrypted before it leaves the machine, so plain HTTP would
-/// not expose a single file. Two things travel in the clear regardless, and
-/// neither is protected by the workspace key: the join secret, which buys
-/// enrolment, and the bearer token, which every later request carries. Someone
-/// on the path who takes either can enrol, download every object and fill the
-/// disk. They still cannot read anything, which is exactly why this is a warning
-/// about credentials and not about content, and why the message says so: a
-/// refusal that overstates the danger gets bypassed by reflex.</para>
-///
-/// <para>Loopback is exempt because there is no path to sit on, and because
-/// running a server locally is how the tool is tried for the first time.</para>
+/// Content is encrypted before it leaves, but the join secret and the bearer token travel
+/// in the clear over HTTP: whoever takes them can enrol, download and fill the disk, yet not
+/// read. Hence a warning about credentials, not content: an overstated refusal gets
+/// bypassed by reflex. Loopback is exempt: no path to sit on, and it is the first-run path.
 /// </remarks>
 public static class RemoteUrl
 {
-    /// <summary>Judges a URL, optionally allowing plain HTTP to a non-local host.</summary>
     public static UrlVerdict Check(string raw, bool allowInsecure = false)
     {
         var text = (raw ?? "").Trim();
@@ -35,9 +23,7 @@ public static class RemoteUrl
         if (text.Length == 0)
             return Refuse("A server URL is required, for example https://weft.example.");
 
-        // A bare host is the common way to type this, and assuming HTTPS can only
-        // ever be safer than what was typed. Assuming HTTP would be the reverse,
-        // which is why the default is never inferred from a port or a name.
+        // A bare host gets HTTPS: assuming it can only be safer than what was typed.
         if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
 
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri))
@@ -72,14 +58,9 @@ public static class RemoteUrl
     }
 
     /// <summary>
-    /// Judges a URL already saved in a workspace.
+    /// A saved remote is never refused, which would strand the work: the warning is just
+    /// repeated on every push and pull so it does not become invisible.
     /// </summary>
-    /// <remarks>
-    /// Separate from <see cref="Check"/> because a stored remote is never refused:
-    /// locking someone out of their own server over a setting they chose earlier
-    /// would strand their work to make a point. It only says the thing out loud
-    /// again, on every push and pull, so it does not become invisible.
-    /// </remarks>
     public static string? WarnAbout(string savedUrl)
         => Uri.TryCreate(savedUrl, UriKind.Absolute, out var uri)
             && uri.Scheme == "http"

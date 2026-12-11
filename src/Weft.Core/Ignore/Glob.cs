@@ -1,19 +1,14 @@
 namespace Weft.Core.Ignore;
 
 /// <summary>
-/// A gitignore-style glob, pre-parsed into segments so that matching a path
-/// costs no allocation. Paths are '/'-separated and relative to the weft root.
+/// Pre-parsed into segments and matched with spans: the ignore set is consulted ~1.8 million
+/// times per full scan, so a string[] per path would dominate it.
 /// </summary>
-/// <remarks>
-/// Matching walks the path with spans rather than splitting it. On the reference
-/// tree the ignore set is consulted around 1.8 million times per full scan, so
-/// allocating a string[] per path would dominate the scan.
-/// </remarks>
 public sealed class Glob
 {
     private readonly string[] _segments;
 
-    /// <summary>True when the pattern only ever matches directories (trailing '/').</summary>
+    /// <summary>Trailing '/'.</summary>
     public bool DirectoryOnly { get; }
 
     private Glob(string[] segments, bool directoryOnly)
@@ -22,7 +17,7 @@ public sealed class Glob
         DirectoryOnly = directoryOnly;
     }
 
-    /// <summary>Parses one gitignore-style pattern. Returns null for blank lines and comments.</summary>
+    /// <summary>Null for blank lines and comments.</summary>
     public static Glob? Parse(string pattern)
     {
         var p = pattern.Trim();
@@ -32,10 +27,8 @@ public sealed class Glob
         if (dirOnly) p = p[..^1];
         if (p.Length == 0) return null;
 
-        // gitignore: a pattern containing no '/' matches at any depth, so it is
-        // equivalent to '**/<pattern>'. A pattern that does contain one is
-        // anchored to the root. Normalising here keeps the matcher itself
-        // uniform, with no special case for anchoring.
+        // Without '/' a pattern matches at any depth, i.e. '**/<pattern>'; with one it is anchored.
+        // Normalised here so the matcher has no anchoring special case.
         var anchored = p.Contains('/');
         if (p.StartsWith('/')) p = p[1..];
         var parts = p.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -45,7 +38,6 @@ public sealed class Glob
         return new Glob(parts, dirOnly);
     }
 
-    /// <summary>Matches a '/'-separated relative path.</summary>
     public bool IsMatch(string path, bool isDirectory)
     {
         if (DirectoryOnly && !isDirectory) return false;
@@ -86,7 +78,7 @@ public sealed class Glob
         }
     }
 
-    /// <summary>Matches one path segment. '*' and '?' never cross a '/', by construction.</summary>
+    /// <summary>'*' and '?' never cross a '/', by construction.</summary>
     private static bool SegmentMatch(ReadOnlySpan<char> pat, ReadOnlySpan<char> s)
     {
         int p = 0, i = 0, starP = -1, starI = 0;
@@ -117,7 +109,7 @@ public sealed class Glob
         return p == pat.Length;
     }
 
-    /// <summary>Consumes one pattern atom (literal, '?', or a '[...]' class) against one character.</summary>
+    /// <summary>A literal, '?', or a '[...]' class against one character.</summary>
     private static bool TryMatchOne(ReadOnlySpan<char> pat, ref int p, char c)
     {
         if (pat[p] == '?') { p++; return true; }
@@ -150,6 +142,6 @@ public sealed class Glob
         return false;
     }
 
-    /// <summary>The original pattern, for diagnostics.</summary>
+    /// <summary>For diagnostics.</summary>
     public override string ToString() => string.Join('/', _segments) + (DirectoryOnly ? "/" : "");
 }

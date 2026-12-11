@@ -3,13 +3,11 @@ using System.Text;
 
 namespace Weft.Core.Store;
 
-/// <summary>Where one repository stood, on one machine, at snapshot time.</summary>
-/// <param name="Path">Checkout path relative to the workspace root.</param>
-/// <param name="Remote">Origin URL, empty when there is none. This is the field that makes a lost repository recoverable.</param>
-/// <param name="Branch">Checked-out branch, empty when detached.</param>
-/// <param name="Head">Commit the tree is at.</param>
+/// <param name="Path">Relative to the workspace root.</param>
+/// <param name="Remote">Empty when none. What makes a lost repository recoverable.</param>
+/// <param name="Branch">Empty when detached.</param>
 /// <param name="IsPrimary">False for a linked worktree.</param>
-/// <param name="DirtyFiles">Count of modified or untracked files. Zero means the tree is clean.</param>
+/// <param name="DirtyFiles">Modified or untracked files; zero means clean.</param>
 public sealed record RepoState(
     string Path,
     string Remote,
@@ -18,14 +16,10 @@ public sealed record RepoState(
     bool IsPrimary,
     int DirtyFiles);
 
-/// <summary>Uncommitted work in one checkout, as recorded by a snapshot.</summary>
-/// <param name="RepoPath">Checkout path, relative to the workspace root.</param>
 /// <param name="BaseCommit">The commit the patch applies to.</param>
-/// <param name="Branch">Branch it was taken on. Empty when detached.</param>
-/// <param name="PatchChunks">The patch itself, in the object store.</param>
-/// <param name="PatchBytes">Its size, so it can be reported without fetching it.</param>
-/// <param name="ChangedFiles">How many files it touches.</param>
-/// <param name="StagedFiles">How many were staged, so landing can say what it did not restore.</param>
+/// <param name="Branch">Empty when detached.</param>
+/// <param name="PatchBytes">So it can be reported without fetching it.</param>
+/// <param name="StagedFiles">So landing can say what it did not restore.</param>
 public sealed record CarriedWork(
     string RepoPath,
     string BaseCommit,
@@ -35,66 +29,41 @@ public sealed record CarriedWork(
     int ChangedFiles,
     int StagedFiles);
 
-/// <summary>
-/// One recorded state of the workspace.
-/// </summary>
 /// <remarks>
-/// <para>Content-addressed like everything else: a snapshot's id is the hash of
-/// its own serialised form, so it cannot be edited after the fact without
-/// changing its name.</para>
-///
-/// <para>Repository state is carried here rather than in the manifest because it
-/// is not content. A manifest describes bytes weft is responsible for; a repo
-/// state describes where git stood, which weft records but does not own. Mixing
-/// them would invite a future change to start merging branch names as if they
-/// were file contents, which is precisely the mistake this design exists to
-/// avoid.</para>
+/// Its id is the hash of its serialised form, so it cannot be edited unnoticed. Repo state
+/// lives here, not in the manifest: it is where git stood, which weft records but does not
+/// own, and mixing them invites merging branch names like file contents.
 /// </remarks>
 public sealed record Snapshot
 {
     public const string Header = "weft-snapshot 1";
 
     /// <summary>
-    /// Hash of the whole serialised manifest. Verifies the reassembly.
+    /// Hash of the whole manifest: chunks verify individually, but a reordered list would still
+    /// pass. This closes that hole.
     /// </summary>
-    /// <remarks>
-    /// Each chunk is verified individually on read, but their ORDER is not:
-    /// a reordered list would yield bytes made of individually valid chunks.
-    /// This hash is what closes that hole.
-    /// </remarks>
     public required ChunkId ManifestId { get; init; }
 
     /// <summary>
-    /// The manifest's chunks, in order.
+    /// In order. Chunked like any file, which is what makes snapshots incremental: one new file
+    /// rewrites one chunk instead of re-uploading 1.4 MB of manifest.
     /// </summary>
-    /// <remarks>
-    /// The manifest is chunked like any other file rather than stored whole, and
-    /// that is the entire reason snapshots are incremental. Entries are sorted,
-    /// so adding one file rewrites the one chunk its line falls in; storing the
-    /// manifest as a single object would re-upload all of it on every snapshot,
-    /// which for the reference workspace is 1.4 MB to record a five-file change.
-    /// </remarks>
     public required IReadOnlyList<ChunkId> ManifestChunks { get; init; }
 
-    /// <summary>Snapshots this one follows. Empty for the first; more than one after a merge.</summary>
+    /// <summary>Empty for the first; more than one after a merge.</summary>
     public required IReadOnlyList<ChunkId> Parents { get; init; }
 
     public required string MachineId { get; init; }
     public required string MachineName { get; init; }
     public required DateTimeOffset CreatedUtc { get; init; }
 
-    /// <summary>Where every git checkout stood. Never merged across machines.</summary>
+    /// <summary>Never merged across machines.</summary>
     public required IReadOnlyList<RepoState> Repos { get; init; }
 
     /// <summary>
-    /// Uncommitted work, carried so that a branch living on one disk is no longer
-    /// invisible everywhere else.
+    /// Recorded, never applied: landing it is an explicit command, since silently writing a
+    /// patch into a working tree destroys what a parallel session was doing there.
     /// </summary>
-    /// <remarks>
-    /// Recorded, never applied. Landing it on another machine is an explicit
-    /// command, because silently writing a patch into a working tree is exactly
-    /// the gesture that destroys whatever a parallel session was doing there.
-    /// </remarks>
     public IReadOnlyList<CarriedWork> Carried { get; init; } = [];
 
     public required int FileCount { get; init; }
@@ -195,9 +164,7 @@ public sealed record Snapshot
                         int.Parse(f[5], CultureInfo.InvariantCulture)));
                     break;
 
-                // An unknown key is ignored rather than rejected, so a snapshot
-                // written by a newer weft still parses here. Refusing it would
-                // strand this machine the moment another one upgrades.
+                // Unknown keys are ignored, so a snapshot from a newer weft still parses here.
                 default: break;
             }
         }
@@ -219,9 +186,8 @@ public sealed record Snapshot
         };
     }
 
-    /// <summary>A snapshot's id is the hash of its own bytes.</summary>
     public ChunkId Id() => ChunkId.Of(Serialise());
 
-    /// <summary>Strips the characters that would break the line format.</summary>
+    /// <summary>Strips what would break the line format.</summary>
     private static string Line(string s) => s.Replace('\t', ' ').Replace('\n', ' ');
 }

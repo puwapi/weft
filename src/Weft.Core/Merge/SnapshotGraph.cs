@@ -2,13 +2,6 @@ using Weft.Core.Store;
 
 namespace Weft.Core.Merge;
 
-/// <summary>Walks the snapshot ancestry.</summary>
-/// <remarks>
-/// The common ancestor is what separates weft from a byte-level synchroniser.
-/// With two versions there is no way to tell "they added a line" from "I deleted
-/// one"; with the version both machines started from, most differences settle
-/// without asking anyone.
-/// </remarks>
 public sealed class SnapshotGraph(ObjectStore store)
 {
     private readonly Dictionary<ChunkId, Snapshot> _cache = [];
@@ -42,14 +35,10 @@ public sealed class SnapshotGraph(ObjectStore store)
         return false;
     }
 
-    /// <summary>
-    /// The snapshot both sides last shared, or null when they share nothing.
-    /// </summary>
+    /// <summary>Null when they share nothing.</summary>
     /// <remarks>
-    /// Two machines that never met have no common ancestor. That is a legitimate
-    /// state, not an error: a workspace set up independently on each machine and
-    /// only then pointed at the same server. Everything then reads as "added on
-    /// one side", which is exactly right, and nothing is lost.
+    /// Legitimate for workspaces set up apart then pointed at one server: everything reads as
+    /// "added on one side", and nothing is lost.
     /// </remarks>
     public ChunkId? MergeBase(ChunkId ours, ChunkId theirs)
     {
@@ -65,10 +54,8 @@ public sealed class SnapshotGraph(ObjectStore store)
             foreach (var p in Parents(id)) stack.Push(p);
         }
 
-        // Breadth-first from their side, so the first hit is the nearest common
-        // ancestor rather than an arbitrary one. A distant ancestor would still
-        // produce a correct merge, but it would report differences both machines
-        // had already agreed on long ago.
+        // Breadth-first from their side: the nearest common ancestor, so differences agreed on long
+        // ago are not reported again.
         var seen = new HashSet<ChunkId>();
         var queue = new Queue<ChunkId>([theirs]);
 
@@ -90,9 +77,7 @@ public sealed class SnapshotGraph(ObjectStore store)
         try { snapshot = Load(id); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            // History that was never fetched, or was pruned. Treated as a root
-            // rather than as an error: a missing ancestor makes the merge more
-            // conservative, never less.
+            // Never fetched or pruned: a root, which only makes the merge more conservative.
             yield break;
         }
 
