@@ -5,7 +5,6 @@ using Weft.Core.Crypto;
 
 namespace Weft.Server;
 
-/// <summary>Why a head commit was refused, or that it went through.</summary>
 public enum CommitStatus
 {
     Committed,
@@ -16,7 +15,6 @@ public enum CommitStatus
 
 public sealed record CommitOutcome(CommitStatus Status, int Missing = 0);
 
-/// <summary>How a sweep decides, and whether it acts.</summary>
 public sealed record GcOptions
 {
     /// <summary>False reports what would go and moves nothing.</summary>
@@ -34,15 +32,13 @@ public sealed record GcOptions
     /// <summary>How long a quarantined object waits in trash before it is deleted.</summary>
     public TimeSpan TrashKeep { get; init; } = TimeSpan.FromDays(7);
 
-    /// <summary>The clock the sweep reads. Only tests set it.</summary>
+    /// <summary>Only tests set it.</summary>
     public DateTimeOffset? Now { get; init; }
 }
 
-/// <summary>What a sweep found, and what it did.</summary>
 /// <param name="Unpinned">Machines whose head declares no pins. Any at all and nothing is collected.</param>
 /// <param name="UnretainableHeads">
-/// Superseded heads inside the retention window that were set without pins. Their
-/// objects cannot be told apart from garbage, so the window cannot hold them.
+/// Superseded heads in the window set without pins: their objects look like garbage.
 /// </param>
 public sealed record GcReport(
     IReadOnlyList<Machine> Unpinned,
@@ -63,9 +59,7 @@ public sealed partial class ServerStore
 {
     private const string StampFormat = "yyyyMMdd'T'HHmmss'Z'";
 
-    // ---------- push sessions ----------
-
-    /// <summary>Opens a push. The ids it is told about become the new head's pins.</summary>
+    /// <summary>The ids it is told about become the new head's pins.</summary>
     public string BeginPush(string machineId)
     {
         var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -80,14 +74,10 @@ public sealed partial class ServerStore
         return id;
     }
 
-    /// <summary>
-    /// Records ids the pushed head needs, and answers which of them are absent.
-    /// </summary>
     /// <returns>Null when the session is not this machine's, or does not exist.</returns>
     /// <remarks>
-    /// The ids are recorded BEFORE presence is checked, and both happen under the
-    /// gate. From the moment this answers "present", the object is named by a live
-    /// session and no sweep can take it.
+    /// Ids are recorded BEFORE presence is checked, both under the gate: once this answers
+    /// "present", a live session names the object and no sweep can take it.
     /// </remarks>
     public IReadOnlyList<string>? AddToSession(string machineId, string session, IReadOnlyCollection<string> ids)
     {
@@ -119,15 +109,9 @@ public sealed partial class ServerStore
         finally { _gate.Release(); }
     }
 
-    /// <summary>
-    /// Moves the pointer to a head whose every object is on disk, and pins them.
-    /// </summary>
     /// <remarks>
-    /// Checking every object, not just the snapshot root, is what makes "never
-    /// move a pointer into nothing" complete. With collection in the picture it is
-    /// also the last line: an object that disappeared between the presence answer
-    /// and this call is caught here and the push fails instead of publishing a
-    /// head nobody can read.
+    /// Every object is checked, not just the root: an object that vanished between the presence
+    /// answer and this call fails the push instead of publishing a head nobody can read.
     /// </remarks>
     public CommitOutcome CommitHead(string machineId, string session, string snapshot)
     {
@@ -197,21 +181,10 @@ public sealed partial class ServerStore
         cmd.ExecuteNonQuery();
     }
 
-    // ---------- garbage collection ----------
-
-    /// <summary>
-    /// Moves objects that nothing wants into trash, or reports what it would move.
-    /// </summary>
     /// <remarks>
-    /// <para>The server cannot read a snapshot, so it cannot work out on its own
-    /// what a head needs. Each head's needs were declared by the machine that
-    /// pushed it, and that declaration is all this reads. A head without one means
-    /// "needs something we cannot know", which is not the same as "needs nothing",
-    /// so a single unpinned head stops the whole sweep.</para>
-    ///
-    /// <para>Nothing is deleted here, only renamed into a stamped directory under
-    /// trash/, on the same filesystem. Only stamps older than the trash window are
-    /// removed for good.</para>
+    /// The server cannot read a snapshot: it relies on the pins each machine declared. A head
+    /// without pins needs "something we cannot know", not nothing, so one stops the sweep.
+    /// Objects are only renamed into a stamped trash directory; old stamps are purged later.
     /// </remarks>
     public GcReport CollectGarbage(GcOptions options)
     {
@@ -275,8 +248,7 @@ public sealed partial class ServerStore
             {
                 var id = Path.GetFileName(Path.GetDirectoryName(file)!) + Path.GetFileName(file);
 
-                // Anything that is not named like an object was not put here by a
-                // push, and a sweep has no business guessing what it is.
+                // Not named like an object, so not put here by a push: no guessing.
                 if (!RemoteId.TryParse(id, out _)) continue;
                 if (live.Contains(id)) continue;
 
@@ -340,7 +312,7 @@ public sealed partial class ServerStore
         finally { _gate.Release(); }
     }
 
-    /// <summary>Deletes trash stamps older than the cutoff. Returns how many went.</summary>
+    /// <summary>Returns how many went.</summary>
     private int PurgeTrash(DateTimeOffset cutoff)
     {
         if (!Directory.Exists(_trashDir)) return 0;

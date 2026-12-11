@@ -13,9 +13,8 @@ var maxObjectBytes = long.TryParse(builder.Configuration["Weft:MaxObjectBytes"],
     ? m
     : 64L * 1024 * 1024 + ChunkCipher.Overhead;
 
-// Garbage collection. Each window is in its own unit because that is how an
-// operator thinks about it: keep superseded heads for days, spare fresh objects
-// for hours. See docs/gc.md for what each one protects.
+// Each window in the unit an operator thinks in (days for heads, hours for fresh
+// objects). See docs/gc.md.
 static double Setting(IConfiguration c, string key, double fallback)
     => double.TryParse(c[key], System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : fallback;
 
@@ -32,9 +31,8 @@ builder.Services.AddSingleton(new ServerStore(dataDir));
 var app = builder.Build();
 var store = app.Services.GetRequiredService<ServerStore>();
 
-// Configuration is checked at start-up, not on the first request. A server that
-// boots healthy and then refuses everything is far harder to diagnose than one
-// that says why it will not start.
+// Checked at start-up: a server that boots healthy then refuses everything is far
+// harder to diagnose than one that says why it will not start.
 if (string.IsNullOrWhiteSpace(joinSecret))
 {
     app.Logger.LogCritical(
@@ -44,8 +42,7 @@ if (string.IsNullOrWhiteSpace(joinSecret))
     return 1;
 }
 
-// Every response says what the server speaks and what it expects, so a client
-// never has to guess why it was refused.
+// Every response says what the server speaks and expects, so a refusal is never a guess.
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers[WeftVersion.ProtocolHeader] = WeftVersion.Protocol.ToString();
@@ -56,10 +53,8 @@ app.Use(async (ctx, next) =>
 static IResult Error(int status, string code, string message)
     => Results.Json(new ApiError(message, code), WireJson.Default.ApiError, statusCode: status);
 
-// Malformed JSON is the caller's mistake, not the server's failure.
-// ReadFromJsonAsync throws on bad input, and an unhandled throw becomes a 500,
-// which tells a client to retry a request that will never work and hides a real
-// fault behind the same status. Found by a probe sending a truncated body.
+// Malformed JSON is the caller's mistake: an unhandled throw becomes a 500, which tells
+// the client to retry a request that will never work.
 static async Task<(T? Value, IResult? Error)> ReadBodyAsync<T>(
     HttpContext ctx, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
 {
@@ -81,8 +76,7 @@ static async Task<(T? Value, IResult? Error)> ReadBodyAsync<T>(
     }
 }
 
-// Constant-time: a byte-by-byte comparison that stops at the first difference
-// leaks the secret's prefix through timing, one character at a time.
+// Constant-time: an early-exit comparison leaks the secret's prefix through timing.
 bool JoinSecretOk(string? provided)
 {
     var a = Encoding.UTF8.GetBytes(provided ?? "");
@@ -97,10 +91,8 @@ Machine? Authenticate(HttpContext ctx)
     return store.Authenticate(header["Bearer ".Length..].Trim());
 }
 
-/// Writes are refused to a build below the floor; reads are not.
-/// Blocking reads too would strand an outdated machine with no way to fetch what
-/// it needs, including its own work. A stale machine is a smaller problem than an
-/// isolated one.
+// Writes are refused below the floor, reads are not: blocking reads would strand an
+// outdated machine without its own work.
 bool WriteAllowed(HttpContext ctx, out IResult? refusal)
 {
     refusal = null;
@@ -117,8 +109,6 @@ bool WriteAllowed(HttpContext ctx, out IResult? refusal)
 
     return true;
 }
-
-// ---------- open ----------
 
 app.MapGet("/health", () => Results.Text("ok"));
 
@@ -146,19 +136,15 @@ app.MapPost("/v1/enrol", async (HttpContext ctx) =>
     return Results.Json(new EnrolResponse(token, machine.Id), WireJson.Default.EnrolResponse);
 });
 
-// Withdraws a machine's token. Guarded by the join secret and NOT by a bearer
-// token, which is the point: the machine being revoked is usually the one that
-// was lost, and it holds a token. It does not hold the join secret, because the
-// client exchanges that for a token at enrolment and never writes it down.
-// Accepting a token here would let whoever took the machine revoke everyone else.
+// Guarded by the join secret, NOT a bearer token: the revoked machine is usually the lost
+// one, and it holds a token but never the join secret. A token here would let whoever took
+// it revoke everyone else.
 app.MapPost("/v1/machines/{id}/revoke", async (string id, HttpContext ctx) =>
 {
     var (req, bodyError) = await ReadBodyAsync(ctx, WireJson.Default.RevokeRequest);
     if (bodyError is not null) return bodyError;
 
-    // The secret is checked before the machine is looked up. The other order
-    // answers "does this machine exist?" to anyone who asks, which is a question
-    // an unauthenticated caller has no business getting an answer to.
+    // Secret before lookup: the other order tells anyone whether a machine exists.
     if (!JoinSecretOk(req!.JoinSecret))
         return Error(StatusCodes.Status403Forbidden, "bad_join_secret", "Join secret rejected.");
 
@@ -169,8 +155,6 @@ app.MapPost("/v1/machines/{id}/revoke", async (string id, HttpContext ctx) =>
     return Results.NoContent();
 });
 
-// ---------- authenticated ----------
-
 app.MapGet("/v1/heads", (HttpContext ctx) =>
 {
     if (Authenticate(ctx) is null) return Error(StatusCodes.Status401Unauthorized, "unauthenticated", "Bad or missing token.");
@@ -180,9 +164,8 @@ app.MapGet("/v1/heads", (HttpContext ctx) =>
         WireJson.Default.HeadsResponse);
 });
 
-// A push opens a session first. Every id it then asks about is recorded, and when
-// the head lands those ids become what the head pins: the one thing that lets a
-// server that cannot read its objects tell which ones are still needed.
+// Ids asked about during a session become what the head pins: the one thing that lets a
+// server unable to read its objects tell which are still needed.
 app.MapPost("/v1/push", (HttpContext ctx) =>
 {
     var me = Authenticate(ctx);
@@ -225,9 +208,8 @@ app.MapPut("/v1/head", async (HttpContext ctx) =>
     if (!RemoteId.TryParse(req!.Snapshot, out _))
         return Error(StatusCodes.Status400BadRequest, "bad_request", "Expected an object id.");
 
-    // The machine comes from the token, never from the request. This is the whole
-    // of "a machine writes only within its own namespace": there is no parameter
-    // that could name another machine's pointer.
+    // The machine comes from the token, never the request: no parameter can name another
+    // machine's pointer.
     if (req.Session is not null)
     {
         var outcome = store.CommitHead(me.Id, req.Session, req.Snapshot);
@@ -264,8 +246,7 @@ app.MapPost("/v1/objects/missing", async (HttpContext ctx) =>
         return Error(StatusCodes.Status400BadRequest, "too_many",
             "Ask about at most 10 000 objects at a time.");
 
-    // The path of a client without push sessions. Present objects are touched, so
-    // the grace window keeps them until the head that names them lands.
+    // Without a session: present objects are touched, so the grace window keeps them.
     var missing = store.MissingTouchingPresent(req!.Ids.Where(id => RemoteId.TryParse(id, out _)));
     return Results.Json(new MissingResponse(missing), WireJson.Default.MissingResponse);
 });
@@ -282,9 +263,7 @@ app.MapPut("/v1/objects/{id}", async (string id, HttpContext ctx) =>
     {
         var written = await store.PutObjectAsync(id, ctx.Request.Body, maxObjectBytes, ctx.RequestAborted);
 
-        // Already present is success, not a conflict: two machines pushing the
-        // same content is the normal case, and an error would make the client
-        // treat a healthy push as a failure.
+        // Already present is success: two machines pushing the same content is normal.
         return written ? Results.Created($"/v1/objects/{id}", null) : Results.NoContent();
     }
     catch (InvalidOperationException e)
@@ -306,8 +285,8 @@ app.MapGet("/v1/objects/{id}", (string id, HttpContext ctx) =>
         : Results.Stream(stream, "application/octet-stream");
 });
 
-// Guarded by the join secret like revoke, and for the same reason: a stolen
-// laptop holds a token, not the operator's credential. Dry run unless asked.
+// Join secret, like revoke: a stolen laptop holds a token, not the operator's credential.
+// Dry run unless asked.
 app.MapPost("/v1/gc", async (HttpContext ctx) =>
 {
     var (req, bodyError) = await ReadBodyAsync(ctx, WireJson.Default.GcRequest);

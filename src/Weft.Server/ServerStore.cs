@@ -5,7 +5,6 @@ using Weft.Core.Protocol;
 
 namespace Weft.Server;
 
-/// <summary>A machine the server knows about.</summary>
 public sealed record Machine(
     string Id, string Name, string Platform,
     DateTimeOffset EnrolledUtc, DateTimeOffset LastSeenUtc,
@@ -13,21 +12,11 @@ public sealed record Machine(
     DateTimeOffset? RevokedUtc = null,
     bool Pinned = false);
 
-/// <summary>
-/// Everything the server keeps: a small metadata database, and opaque blobs.
-/// </summary>
 /// <remarks>
-/// <para>SQLite and the filesystem rather than a database server. weft is meant to
-/// be self-hosted by whoever runs it, and requiring a Postgres instance for a
-/// handful of machines and some blobs turns a five-minute deployment into an
-/// afternoon. The workload is a few rows and a lot of small immutable files,
-/// which is exactly what this is good at.</para>
-///
-/// <para>The server never holds the workspace key, so every blob here is opaque
-/// to it. It cannot verify that a blob matches the name it was filed under, which
-/// is why objects are immutable: the first writer of a name wins and no later
-/// request can replace it. A client that receives a wrong object detects it on
-/// decryption, because the name is authenticated and the content re-hashed.</para>
+/// SQLite and the filesystem: a self-hosted server for a handful of machines should not
+/// need Postgres. The server never holds the workspace key, so it cannot check a blob
+/// against its name: objects are immutable, first writer wins, and a client detects a
+/// wrong object on decryption.
 /// </remarks>
 public sealed partial class ServerStore
 {
@@ -37,16 +26,10 @@ public sealed partial class ServerStore
     private readonly string _trashDir;
 
     /// <summary>
-    /// Serialises everything that decides whether an object is still wanted
-    /// against the sweep that moves unwanted ones away.
+    /// Serialises everything that decides whether an object is still wanted against the sweep.
+    /// Without it a push can be told "already there" about an object the sweep is about to
+    /// move, then publish a head that names it.
     /// </summary>
-    /// <remarks>
-    /// Held by a head commit, by the presence answers a push relies on, and by the
-    /// whole garbage collection. Without it a push can be told "already there"
-    /// about an object the sweep is about to move, and then publish a head that
-    /// names it. Pushes wait for a sweep, never the other way round, and a sweep
-    /// of a store this size takes a second or two.
-    /// </remarks>
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public ServerStore(string dataDir)
@@ -74,9 +57,7 @@ public sealed partial class ServerStore
         cx.Open();
 
         using var pragma = cx.CreateCommand();
-        // WAL lets reads proceed while a write is in flight, which matters as soon
-        // as two machines push at once. busy_timeout turns the resulting lock
-        // contention into a short wait instead of an immediate error.
+        // WAL lets reads proceed during a write; busy_timeout turns lock contention into a wait.
         pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;";
         pragma.ExecuteNonQuery();
 
@@ -142,12 +123,7 @@ public sealed partial class ServerStore
         AddColumnIfMissing(cx, "machines", "revoked_utc", "INTEGER");
     }
 
-    /// <summary>Adds a column to a table that predates it.</summary>
-    /// <remarks>
-    /// SQLite has no 'ADD COLUMN IF NOT EXISTS', and running the ALTER blindly
-    /// throws on every start after the first. Asking the schema first is the only
-    /// way this stays idempotent, which is what a server that restarts needs.
-    /// </remarks>
+    /// <summary>SQLite has no ADD COLUMN IF NOT EXISTS: ask the schema first, so restarts stay idempotent.</summary>
     private static void AddColumnIfMissing(SqliteConnection cx, string table, string column, string type)
     {
         using var probe = cx.CreateCommand();
@@ -160,17 +136,10 @@ public sealed partial class ServerStore
         alter.ExecuteNonQuery();
     }
 
-    // ---------- machines ----------
-
     /// <summary>
-    /// Registers a machine, or returns the existing one with a fresh token.
+    /// Re-enrolling replaces the token instead of creating a duplicate, so a lost token is
+    /// recoverable without orphaning what the machine already pushed.
     /// </summary>
-    /// <remarks>
-    /// Re-enrolling an existing machine id replaces its token rather than
-    /// creating a duplicate. That is what makes recovery from a lost token
-    /// possible without the machine losing its identity and orphaning everything
-    /// it has already pushed.
-    /// </remarks>
     public (Machine Machine, string Token) Enrol(string id, string name, string platform)
     {
         var token = "wsk_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
@@ -198,21 +167,18 @@ public sealed partial class ServerStore
         return (Find(id)!, token);
     }
 
-    /// <summary>Resolves a bearer token, and records that the machine was seen.</summary>
+    /// <summary>Also records that the machine was seen.</summary>
     public Machine? Authenticate(string token)
     {
         using var cx = Open();
 
         using var find = cx.CreateCommand();
-        // The revoked check is belt and braces: revocation already replaces the
-        // hash with bytes no token maps to, so no lookup can match. Stating it in
-        // the query as well means a future change to how revocation is stored
-        // cannot quietly turn every revoked machine back on.
+        // Belt and braces: revocation already replaces the hash, but stating it here keeps a
+        // future change to revocation storage from turning revoked machines back on.
         find.CommandText = "SELECT id FROM machines WHERE token_hash = $hash AND revoked_utc IS NULL";
         find.Parameters.AddWithValue("$hash", HashToken(token));
 
-        // Looked up by hash rather than compared row by row: the index does the
-        // work, and there is no loop whose duration depends on the secret.
+        // Looked up by hash: no loop whose duration depends on the secret.
         if (find.ExecuteScalar() is not string id) return null;
 
         using var touch = cx.CreateCommand();
@@ -255,21 +221,11 @@ public sealed partial class ServerStore
         return list;
     }
 
-    /// <summary>
-    /// Withdraws a machine's token, keeping everything it recorded.
-    /// </summary>
     /// <returns>False when no such machine, or it was already revoked.</returns>
     /// <remarks>
-    /// <para>The row survives, and so does its pointer. A revoked machine is
-    /// usually one that was lost, which is precisely when the work it pushed
-    /// matters most: deleting the row would hide the last snapshot from every
-    /// other machine and leave its objects unreachable through the heads listing.
-    /// Nothing recorded is ever lost, revocation included.</para>
-    ///
-    /// <para>The stored hash is replaced with random bytes rather than nulled.
-    /// The column is NOT NULL and uniquely indexed, and, more to the point, a
-    /// value that is not the hash of anything cannot be matched by presenting a
-    /// token: reversing it would take a preimage of SHA-256.</para>
+    /// The row and its pointer survive: a lost machine is when its last push matters most.
+    /// The hash is replaced with random bytes, which no token can match without a SHA-256
+    /// preimage.
     /// </remarks>
     public bool Revoke(string machineId)
     {
@@ -285,12 +241,10 @@ public sealed partial class ServerStore
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>Moves one machine's pointer. Callers must already have checked it is their own.</summary>
+    /// <summary>Callers must already have checked the machine is their own.</summary>
     /// <remarks>
-    /// The path a client without push sessions takes. Nothing says what the new
-    /// head needs, so unless some session already pinned that exact snapshot the
-    /// machine reads as unpinned, and garbage collection refuses to run until it
-    /// pushes with a client that declares its pins.
+    /// Without a push session nothing declares what the head needs, so the machine reads as
+    /// unpinned and garbage collection refuses to run until it pushes with one.
     /// </remarks>
     public void SetHead(string machineId, string snapshot)
     {
@@ -305,7 +259,7 @@ public sealed partial class ServerStore
         finally { _gate.Release(); }
     }
 
-    /// <summary>Moves the pointer and keeps the history the retention window reads.</summary>
+    /// <summary>Keeps the history the retention window reads.</summary>
     private static void MoveHead(
         SqliteConnection cx, SqliteTransaction tx, string machineId, string snapshot, DateTimeOffset now)
     {
@@ -336,9 +290,8 @@ public sealed partial class ServerStore
             close.Parameters.AddWithValue("$id", machineId);
             close.Parameters.AddWithValue("$old", oldHead);
 
-            // A head set before history was recorded has no open row. Writing one
-            // now, already superseded, gives it the same retention as any other
-            // instead of letting the first push after an upgrade erase it.
+            // A head set before history was recorded has no open row: write one, already superseded,
+            // so the first push after an upgrade does not erase it.
             if (close.ExecuteNonQuery() == 0)
             {
                 using var backfill = cx.CreateCommand();
@@ -377,17 +330,10 @@ public sealed partial class ServerStore
         cmd.ExecuteNonQuery();
     }
 
-    // ---------- workspace ----------
-
     /// <summary>
-    /// Records the workspace fingerprint the first machine presented, and
-    /// afterwards refuses one that disagrees.
+    /// Records the first fingerprint, then refuses one that disagrees: otherwise a machine with
+    /// another key uploads objects nobody can decrypt, and it surfaces much later elsewhere.
     /// </summary>
-    /// <remarks>
-    /// Without this, a machine holding a different key enrols happily, uploads
-    /// objects nobody else can decrypt, and the mistake surfaces much later as
-    /// unexplained authentication failures on someone else's machine.
-    /// </remarks>
     public bool ClaimOrMatchFingerprint(string fingerprint)
     {
         using var cx = Open();
@@ -412,20 +358,14 @@ public sealed partial class ServerStore
         return cmd.ExecuteScalar() as string;
     }
 
-    // ---------- objects ----------
-
     private string PathOf(string id) => Path.Combine(_objectsDir, id[..2], id[2..]);
 
     public bool HasObject(string id) => File.Exists(PathOf(id));
 
-    /// <summary>
-    /// Which of these the server lacks, for a client that pushes without a session.
-    /// </summary>
+    /// <summary>Which of these the server lacks, for a client that pushes without a session.</summary>
     /// <remarks>
-    /// Every object reported present has its modification time refreshed. The
-    /// client is about to publish a head that names it without sending it, and
-    /// nothing else tells the sweep so: the grace window, which reads that time,
-    /// is what keeps the object until the head lands.
+    /// Present objects get their modification time refreshed: the client is about to publish a
+    /// head naming them, and the sweep's grace window reads that time.
     /// </remarks>
     public IReadOnlyList<string> MissingTouchingPresent(IEnumerable<string> ids)
     {
@@ -447,15 +387,9 @@ public sealed partial class ServerStore
         finally { _gate.Release(); }
     }
 
-    /// <summary>
-    /// Stores a blob under a name, if that name is free.
-    /// </summary>
     /// <returns>True when written, false when the name was already taken.</returns>
     /// <remarks>
-    /// Objects are immutable. The server cannot check that a blob matches its
-    /// name, so allowing a rewrite would let any enrolled machine replace content
-    /// every other machine depends on. First writer wins, and a wrong object is
-    /// caught by the reader on decryption.
+    /// Immutable: a rewrite would let any enrolled machine replace content others depend on.
     /// </remarks>
     public async Task<bool> PutObjectAsync(string id, Stream body, long maxBytes, CancellationToken ct)
     {
@@ -467,8 +401,7 @@ public sealed partial class ServerStore
 
         try
         {
-            // Receive the whole body into a temp file first, so the network
-            // transfer happens before the name is claimed.
+            // Receive the body first, so the transfer happens before the name is claimed.
             await using (var file = File.Create(temp))
             {
                 var buffer = new byte[81920];
@@ -485,18 +418,9 @@ public sealed partial class ServerStore
                 }
             }
 
-            // Claim the name with an exclusive create, NOT with File.Move.
-            //
-            // File.Move(overwrite: false) is not atomic on Unix: it tests for the
-            // destination and then calls rename(2), which silently replaces it, so
-            // two writers racing both succeed and the later one wins. Measured:
-            // 5 of 12 concurrent writers "created" the same object. That makes the
-            // immutability this server promises false exactly when it matters,
-            // and a sequential test cannot see it.
-            //
-            // FileMode.CreateNew maps to O_CREAT|O_EXCL, which the kernel resolves
-            // atomically: exactly one writer creates the file and the rest get an
-            // IOException.
+            // Claim with an exclusive create, NOT File.Move: on Unix File.Move(overwrite: false)
+            // tests then rename(2)s, so racing writers both succeed (measured: 5 of 12). CreateNew is
+            // O_CREAT|O_EXCL, resolved atomically by the kernel.
             FileStream claimed;
             try
             {
@@ -504,8 +428,7 @@ public sealed partial class ServerStore
             }
             catch (IOException)
             {
-                // Another machine got there first. The normal outcome of two
-                // machines pushing the same content, not an error.
+                // Another machine pushed the same content first: not an error.
                 return false;
             }
 
@@ -519,8 +442,7 @@ public sealed partial class ServerStore
             }
             catch
             {
-                // A partial object under a real name is worse than none: it would
-                // be indistinguishable from corruption for good.
+                // A partial object under a real name would be indistinguishable from corruption.
                 try { File.Delete(final); } catch (IOException) { }
                 throw;
             }
