@@ -1,6 +1,5 @@
 namespace Weft.Core.Merge;
 
-/// <summary>What one row of a side-by-side view holds.</summary>
 public enum SideKind
 {
     /// <summary>Both sides say the same thing.</summary>
@@ -16,22 +15,13 @@ public enum SideKind
     OnlyRight,
 }
 
-/// <param name="LeftNumber">1-based line number on the left, 0 when absent.</param>
-/// <param name="RightNumber">1-based line number on the right, 0 when absent.</param>
+/// <param name="LeftNumber">1-based, 0 when absent.</param>
+/// <param name="RightNumber">1-based, 0 when absent.</param>
 public readonly record struct SideRow(SideKind Kind, string? Left, string? Right, int LeftNumber, int RightNumber);
 
-/// <summary>
-/// Aligns two versions into rows a person can read across.
-/// </summary>
 /// <remarks>
-/// <para>Built on the same diff the merge uses, so what the screen shows and what
-/// the merge decided cannot disagree. A conflict view computed by a second,
-/// independent alignment would eventually show a difference the merge did not see,
-/// and the person resolving it would be looking at the wrong thing.</para>
-///
-/// <para>Rows are padded rather than compacted: a changed region of three lines on
-/// the left and one on the right produces three rows, so the two columns stay in
-/// step and the eye can follow one across.</para>
+/// Built on the merge's own diff, so the screen cannot show a difference the merge did not
+/// see. Rows are padded, not compacted, so the two columns stay in step.
 /// </remarks>
 public static class SideBySide
 {
@@ -86,10 +76,7 @@ public static class SideBySide
         return rows;
     }
 
-    /// <summary>
-    /// Indices of rows where the two sides differ, so a reader can jump between
-    /// them instead of scrolling through a long identical prefix.
-    /// </summary>
+    /// <summary>Lets a reader jump past a long identical prefix.</summary>
     public static IReadOnlyList<int> DifferingRows(IReadOnlyList<SideRow> rows)
     {
         var result = new List<int>();
@@ -100,14 +87,9 @@ public static class SideBySide
 }
 
 /// <summary>
-/// Frames two versions of a line so the part that differs is on screen.
+/// Two long lines differing near their end truncate to the same prefix: cutting from the
+/// left puts the difference on screen.
 /// </summary>
-/// <remarks>
-/// Two long lines that differ near their end truncate to the same visible prefix,
-/// and the reader is shown two identical strings and asked to choose between
-/// them. Cutting from the left instead puts the difference in view, which is the
-/// only reason the row is there.
-/// </remarks>
 public static class LineFraming
 {
     /// <param name="width">Characters available for the text itself.</param>
@@ -119,14 +101,13 @@ public static class LineFraming
         var l = Flatten(left);
         var r = Flatten(right);
 
-        // Nothing to align on: one side is absent, or they are the same.
+        // One side absent, or both the same: nothing to align on.
         if (left is null || right is null)
             return (Clip(l, width), Clip(r, width));
 
         var diff = FirstDifference(l, r);
         if (diff < 0) return (Clip(l, width), Clip(r, width));
 
-        // The difference is already visible from the start of the line.
         if (diff < width - 1) return (Clip(l, width), Clip(r, width));
 
         var from = Math.Max(0, diff - margin);

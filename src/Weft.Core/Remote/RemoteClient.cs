@@ -7,17 +7,15 @@ using Weft.Core.Protocol;
 
 namespace Weft.Core.Remote;
 
-/// <summary>The server said no, and said why.</summary>
 public sealed class RemoteException(HttpStatusCode status, string code, string message)
     : Exception(message)
 {
     public HttpStatusCode Status { get; } = status;
 
-    /// <summary>Machine-readable reason, so a caller can act rather than match on prose.</summary>
+    /// <summary>So a caller can act rather than match on prose.</summary>
     public string Code { get; } = code;
 }
 
-/// <summary>Talks to a weft server.</summary>
 public sealed class RemoteClient : IDisposable
 {
     private readonly HttpClient _http;
@@ -29,8 +27,7 @@ public sealed class RemoteClient : IDisposable
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromMinutes(5);
 
-        // Sent on every request so the server can refuse a write from a build it
-        // no longer accepts, and say so in terms the client can report.
+        // Lets the server refuse a write from a build it no longer accepts, and say so.
         _http.DefaultRequestHeaders.Add("Weft-Client", WeftVersion.Build);
         _http.DefaultRequestHeaders.Add("User-Agent", $"weft/{WeftVersion.Build}");
 
@@ -62,7 +59,7 @@ public sealed class RemoteClient : IDisposable
         return (await r.Content.ReadFromJsonAsync(WireJson.Default.HeadsResponse, ct).ConfigureAwait(false))!.Heads;
     }
 
-    /// <param name="session">The push session that named this head's objects, or null without one.</param>
+    /// <param name="session">Null without one.</param>
     public async Task SetHeadAsync(RemoteId snapshot, string? session = null, CancellationToken ct = default)
     {
         using var r = await _http.PutAsJsonAsync($"{_base}/v1/head",
@@ -70,14 +67,9 @@ public sealed class RemoteClient : IDisposable
         await ThrowIfFailedAsync(r, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Opens a push session, or returns null when the server predates them.
-    /// </summary>
+    /// <summary>Null when the server predates sessions (404), and the push goes the old way.</summary>
     /// <remarks>
-    /// A server without sessions answers 404 on a route it does not know, and the
-    /// push then goes the old way. Refusing instead would make upgrading the
-    /// clients depend on upgrading the server first, for a feature only the
-    /// server benefits from.
+    /// Refusing would make upgrading clients depend on upgrading the server first.
     /// </remarks>
     public async Task<string?> BeginPushAsync(CancellationToken ct = default)
     {
@@ -88,10 +80,8 @@ public sealed class RemoteClient : IDisposable
         return (await r.Content.ReadFromJsonAsync(WireJson.Default.PushSessionResponse, ct).ConfigureAwait(false))!.Session;
     }
 
-    /// <summary>
-    /// Tells a push session what the head needs, and learns which of it the server lacks.
-    /// </summary>
-    /// <remarks>Batched like <see cref="MissingAsync"/>, for the same reasons.</remarks>
+    /// <summary>Records what the head needs; learns which of it the server lacks.</summary>
+    /// <remarks>Batched like <see cref="MissingAsync"/>.</remarks>
     public async Task<IReadOnlyList<RemoteId>> SessionMissingAsync(
         string session, IReadOnlyCollection<RemoteId> ids, CancellationToken ct = default)
     {
@@ -112,7 +102,7 @@ public sealed class RemoteClient : IDisposable
         return missing;
     }
 
-    /// <summary>Asks the server to collect what no head needs. Carries the join secret, like revoke.</summary>
+    /// <summary>Carries the join secret, like revoke.</summary>
     public async Task<GcResponse> GcAsync(GcRequest request, CancellationToken ct = default)
     {
         using var r = await _http.PostAsJsonAsync($"{_base}/v1/gc", request,
@@ -121,13 +111,9 @@ public sealed class RemoteClient : IDisposable
         return (await r.Content.ReadFromJsonAsync(WireJson.Default.GcResponse, ct).ConfigureAwait(false))!;
     }
 
-    /// <summary>
-    /// Withdraws a machine's token.
-    /// </summary>
     /// <remarks>
-    /// Carries the join secret, not this machine's token, so it works from any
-    /// machine the operator can reach the server from, including a freshly
-    /// installed one that has never enrolled.
+    /// The join secret, not this machine's token: it works from any machine, even one never
+    /// enrolled.
     /// </remarks>
     public async Task RevokeAsync(string machineId, string joinSecret, CancellationToken ct = default)
     {
@@ -136,12 +122,9 @@ public sealed class RemoteClient : IDisposable
         await ThrowIfFailedAsync(r, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Asks which of these the server lacks.
-    /// </summary>
     /// <remarks>
-    /// Batched, because the server caps a single question at 10 000 names and
-    /// because one round trip per object would dominate the whole push.
+    /// Batched: the server caps a question at 10 000 names, and one round trip per object would
+    /// dominate the push.
     /// </remarks>
     public async Task<IReadOnlyList<RemoteId>> MissingAsync(
         IReadOnlyCollection<RemoteId> ids, CancellationToken ct = default)
@@ -177,7 +160,7 @@ public sealed class RemoteClient : IDisposable
         return await r.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Turns a failed response into the reason the server gave, not a status code.</summary>
+    /// <summary>The reason the server gave, not a status code.</summary>
     private static async Task ThrowIfFailedAsync(HttpResponseMessage r, CancellationToken ct)
     {
         if (r.IsSuccessStatusCode) return;
@@ -191,10 +174,8 @@ public sealed class RemoteClient : IDisposable
         }
         catch (JsonException)
         {
-            // A proxy or a crash produced something that is not our error shape.
-            // Report what actually came back rather than a generic status: on this
-            // deployment a 502 from the proxy and a 502 from the app look nothing
-            // alike in the body, and that difference is the whole diagnosis.
+            // Not our error shape (a proxy or a crash): report what came back, since a proxy's 502 and
+            // the app's look nothing alike in the body.
         }
 
         var snippet = body.Length > 200 ? body[..200] + "..." : body;
@@ -203,7 +184,6 @@ public sealed class RemoteClient : IDisposable
             + (string.IsNullOrWhiteSpace(snippet) ? "" : $": {snippet}"));
     }
 
-    /// <summary>Builds the enrolment request for a machine.</summary>
     public static EnrolRequest EnrolmentFor(
         string joinSecret, Workspace.MachineIdentity machine, WorkspaceKey key)
         => new(joinSecret, machine.Id, machine.Name, machine.Platform, key.Fingerprint());

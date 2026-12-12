@@ -1,17 +1,13 @@
 namespace Weft.Core.Merge;
 
-/// <summary>A region both sides changed differently. Nobody but a person can settle it.</summary>
+/// <summary>A region both sides changed differently: only a person can settle it.</summary>
 /// <param name="BaseStart">Where in the base the disagreement begins.</param>
-/// <param name="Base">What the base said.</param>
-/// <param name="Ours">What this machine says.</param>
-/// <param name="Theirs">What the other machine says.</param>
 public sealed record Diff3Conflict(
     int BaseStart,
     IReadOnlyList<string> Base,
     IReadOnlyList<string> Ours,
     IReadOnlyList<string> Theirs);
 
-/// <summary>Outcome of a three-way merge.</summary>
 public sealed record Diff3Result(
     IReadOnlyList<string> Lines,
     IReadOnlyList<Diff3Conflict> Conflicts)
@@ -19,19 +15,10 @@ public sealed record Diff3Result(
     public bool Clean => Conflicts.Count == 0;
 }
 
-/// <summary>
-/// Three-way line merge.
-/// </summary>
 /// <remarks>
-/// <para>The common ancestor is what makes this possible at all. With only two
-/// versions there is no way to tell "they added a line" from "I deleted one", so
-/// a two-way synchroniser can do nothing but pick a winner or drop a copy beside
-/// the original. With the base in hand, most differences resolve without asking
-/// anyone.</para>
-///
-/// <para>Regions each side changed independently are both applied. Regions both
-/// sides changed are a conflict, unless they changed them to the same thing, in
-/// which case there was never a disagreement to report.</para>
+/// The common ancestor tells "they added a line" from "I deleted one". Independent changes
+/// are both applied; the same region changed differently is a conflict, unless changed to
+/// the same thing.
 /// </remarks>
 public static class Diff3
 {
@@ -63,30 +50,22 @@ public static class Diff3
             // Base lines neither side touched are copied through untouched.
             for (; basePos < nextChange; basePos++) output.Add(baseLines[basePos]);
 
-            // Grow a window until it holds whole hunks from both sides. A window
-            // that cut a hunk in half would attribute part of one side's edit to
-            // the untouched region and silently drop the rest.
+            // Grow the window until it holds whole hunks from both sides: cutting one would drop part
+            // of an edit silently.
             var start = nextChange;
             var oStart = oi;
             var tStart = ti;
 
-            // Seed with everything that begins exactly here. Two insertions at
-            // one point are caught by this, and they are a real conflict: the
-            // order of two insertions at the same place cannot be inferred.
+            // Everything beginning exactly here: two insertions at one point are a real conflict, their
+            // order cannot be inferred.
             var end = start;
             while (oi < ourHunks.Count && ourHunks[oi].BaseStart == start)
             { end = Math.Max(end, ourHunks[oi].BaseEnd); oi++; }
             while (ti < theirHunks.Count && theirHunks[ti].BaseStart == start)
             { end = Math.Max(end, theirHunks[ti].BaseEnd); ti++; }
 
-            // Then pull in whatever begins STRICTLY INSIDE the window.
-            //
-            // Strictly: a hunk starting exactly where this one ends did not touch
-            // any line this one touched, so it belongs to the next window. An
-            // earlier version used '<=' here, which made merely ADJACENT edits
-            // collide and reported conflicts that standard diff3 resolves. It
-            // also broke the far more common case of an append on one side and an
-            // unrelated edit on the other.
+            // Then whatever begins STRICTLY INSIDE the window: a hunk starting where this one ends
+            // touched none of its lines. '<=' made adjacent edits collide, which diff3 resolves.
             bool grew;
             do
             {
@@ -112,8 +91,7 @@ public static class Diff3
             {
                 if (Same(ourText, theirText))
                 {
-                    // Both machines made the same edit. Common when the same fix
-                    // is applied twice, and it is not a disagreement.
+                    // Same edit on both sides: not a disagreement.
                     output.AddRange(ourText);
                 }
                 else
@@ -121,9 +99,7 @@ public static class Diff3
                     conflicts.Add(new Diff3Conflict(
                         start, Sub(baseLines, start, end), ourText, theirText));
 
-                    // Nothing is written for a conflicted region. The caller
-                    // decides what reaches disk, and a half-merged file on disk is
-                    // worse than none: it looks finished.
+                    // Nothing written for a conflict: a half-merged file on disk looks finished.
                 }
             }
             else
@@ -151,8 +127,6 @@ public static class Diff3
         {
             var h = hunks[i];
 
-            // Base lines before this hunk are unchanged on this side, so they
-            // appear as they are.
             for (var b = at; b < Math.Min(h.BaseStart, end); b++) result.Add(baseLines[b]);
 
             for (var o = h.OtherStart; o < h.OtherEnd; o++) result.Add(side[o]);

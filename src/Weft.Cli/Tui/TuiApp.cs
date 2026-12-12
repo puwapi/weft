@@ -5,15 +5,9 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Tui;
 
-/// <summary>
-/// The loop: read a key, hand it to the state machine, draw, carry out whatever
-/// it asked for.
-/// </summary>
 /// <remarks>
-/// Kept as thin as it can be. Everything worth checking lives in
-/// <see cref="UiUpdate"/> and <see cref="TuiView"/>, which need no terminal;
-/// what is left here is the part that cannot be unit tested, so there should be
-/// as little of it as possible.
+/// As thin as possible: everything testable lives in <see cref="UiUpdate"/> and
+/// <see cref="TuiView"/>, and what is left here cannot be unit tested.
 /// </remarks>
 internal static class TuiApp
 {
@@ -26,8 +20,7 @@ internal static class TuiApp
             return 1;
         }
 
-        // A full-screen interface needs a terminal to be full-screen in. Refused
-        // with a reason rather than drawing escape codes into a pipe.
+        // Refused with a reason rather than drawing escape codes into a pipe.
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
             AnsiConsole.MarkupLine("[red]weft tui needs a terminal.[/] "
@@ -65,8 +58,7 @@ internal static class TuiApp
                         break;
 
                     default:
-                        // The list is reloaded after the decision, not before, so
-                        // a row only disappears once the file has really changed.
+                        // Reloaded after the decision, so a row only disappears once the file really changed.
                         var note = TuiData.Resolve(root, store, step.Command);
                         state = UiUpdate.Rebind(state, await TuiData.LoadAsync(root, ct).ConfigureAwait(false), note);
                         break;
@@ -82,16 +74,9 @@ internal static class TuiApp
         return 0;
     }
 
-    /// <summary>
-    /// How big the terminal is, or a workable guess.
-    /// </summary>
     /// <remarks>
-    /// Console.WindowWidth THROWS when the terminal does not report a size, which
-    /// happens on a pty opened without one, over some ssh sessions, and inside CI
-    /// runners. Reading it unguarded means the interface crashes on exactly the
-    /// terminals where a person is least able to work out why. COLUMNS and LINES
-    /// are consulted next, because that is what a shell sets when the ioctl is
-    /// unavailable, and a plain default is the last resort.
+    /// Console.WindowWidth THROWS without a reported size (sizeless pty, some ssh sessions, CI):
+    /// COLUMNS and LINES come next, then a plain default.
     /// </remarks>
     private static (int Width, int Height) TerminalSize()
     {
@@ -109,11 +94,10 @@ internal static class TuiApp
                 Math.Max(12, height == 0 ? 30 : height));
     }
 
-    /// <summary>Blocks for a key, or returns null when the run is cancelled.</summary>
+    /// <summary>Null when the run is cancelled.</summary>
     private static UiKey? Read(CancellationToken ct)
     {
-        // Polled rather than blocking outright, so Ctrl+C is honoured instead of
-        // leaving the terminal without a cursor until a key happens to be pressed.
+        // Polled, so Ctrl+C is honoured instead of leaving the terminal without a cursor.
         while (!ct.IsCancellationRequested)
         {
             if (!Console.KeyAvailable) { Thread.Sleep(20); continue; }

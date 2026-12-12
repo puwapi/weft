@@ -4,7 +4,6 @@ using Weft.Core.Release;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Replaces this binary with the published one.</summary>
 internal static class UpCommand
 {
     public static async Task<int> RunAsync(bool checkOnly, bool force, CancellationToken ct)
@@ -49,8 +48,7 @@ internal static class UpCommand
                 return 0;
 
             case UpdateVerdict.Ahead when !force:
-                // A local build is newer than anything published. Replacing it
-                // with an older release would be a downgrade nobody asked for.
+                // A local build is newer: replacing it would be a downgrade nobody asked for.
                 AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(decision.Describe())}.[/] "
                     + "[dim]Nothing to do; pass --force to install the published one anyway.[/]");
                 return 0;
@@ -69,9 +67,7 @@ internal static class UpCommand
             return 0;
         }
 
-        // Checked BEFORE downloading. Fetching ten megabytes and then discovering
-        // the file cannot be written wastes the user's time and tells them nothing
-        // they could not have been told first.
+        // Checked BEFORE downloading, so a file that cannot be written costs nothing.
         if (BinarySwap.CanReplace(target) is { } obstacle)
         {
             AnsiConsole.MarkupLine($"[red]Cannot update:[/] [dim]{Markup.Escape(obstacle.Reason)}[/]");
@@ -101,9 +97,7 @@ internal static class UpCommand
             return 1;
         }
 
-        // Staged beside the target, not in the temp directory: a rename across
-        // filesystems is a copy, and a copy is not atomic. Next to it, the swap
-        // is one call.
+        // Staged beside the target: a rename across filesystems is a non-atomic copy.
         var staged = target + ".weft-new";
 
         try

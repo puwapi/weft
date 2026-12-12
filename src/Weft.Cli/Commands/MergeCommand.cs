@@ -6,7 +6,6 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Reconciles this machine with another one.</summary>
 internal static class MergeCommand
 {
     public static async Task<int> RunAsync(
@@ -112,9 +111,7 @@ internal static class MergeCommand
         var unresolved = applier.UnresolvedOf(state);
         if (unresolved.Count > 0)
         {
-            // The companion file still being there is the signal. It is a fact on
-            // disk rather than a flag someone has to remember to set, so a merge
-            // cannot be declared finished while a decision is still pending.
+            // The companion file on disk is the signal, not a flag someone must remember to set.
             AnsiConsole.MarkupLine($"[yellow]{unresolved.Count} conflict(s) still waiting[/]");
             foreach (var p in unresolved)
                 AnsiConsole.MarkupLine($"  [dim]{Markup.Escape(p)}[/]   [dim]{MergeApplier.TheirsSuffix} is still there[/]");
@@ -156,16 +153,15 @@ internal static class MergeCommand
         foreach (var p in state.Conflicts) applier.ClearCompanions(p);
         applier.ClearState();
 
-        // Files that were merged cleanly are NOT rolled back, and saying so
-        // matters: 'abort' drops the pending decisions, it does not undo the work
-        // already reconciled, and every version remains in the object store.
+        // Cleanly merged files are NOT rolled back: abort drops pending decisions only, and every
+        // version stays in the object store.
         AnsiConsole.MarkupLine("[green]Merge dropped.[/]");
         AnsiConsole.MarkupLine("[dim]Files that had already merged cleanly were left as they are. "
             + "Nothing was lost: every version is still in the object store.[/]");
         return 0;
     }
 
-    /// <summary>Records the merge, with both heads as parents.</summary>
+    /// <summary>Both heads as parents.</summary>
     private static async Task<ChunkId> RecordAsync(
         WeftRoot root, ObjectStore store, RefStore refs, MergeOutcome outcome, CancellationToken ct)
     {
@@ -180,14 +176,9 @@ internal static class MergeCommand
         return result.Id;
     }
 
-    /// <summary>
-    /// Picks the machine to merge with, from what the last pull recorded.
-    /// </summary>
     /// <remarks>
-    /// No network. A pull fetches and writes down where each machine stood, in
-    /// LOCAL snapshot ids; a merge reconciles what is already here. Keeping the
-    /// two apart means a merge cannot half-finish because a connection dropped,
-    /// and it can be run on a train.
+    /// No network: the pull recorded where each machine stood. Kept apart so a merge cannot
+    /// half-finish on a dropped connection.
     /// </remarks>
     private static (ChunkId Head, string Name)? ResolveTheirs(WeftRoot root, string? fromMachine)
     {
@@ -215,9 +206,8 @@ internal static class MergeCommand
 
         if (others.Count > 1)
         {
-            // Never chosen for the user. Merging with an arbitrary machine when
-            // three are in play produces a result nobody asked for and that the
-            // command line does not record.
+            // Never chosen for the user: an arbitrary pick among several machines is a result nobody
+            // asked for.
             AnsiConsole.MarkupLine("[yellow]More than one machine has work to merge.[/] [dim]Say which:[/]");
             foreach (var h in others)
                 AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(h.MachineName)}[/] [dim]{h.Snapshot[..12]}"
@@ -294,8 +284,7 @@ internal static class MergeCommand
 
         AnsiConsole.Write(t);
 
-        // Stated every time, because it is the rule most likely to surprise: two
-        // machines on two branches is normal, not something to reconcile.
+        // Stated every time: the rule most likely to surprise.
         AnsiConsole.MarkupLine("[dim]Repository state is reported, never merged. Two machines on two branches "
             + "is not a disagreement.[/]");
 

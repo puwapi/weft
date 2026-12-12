@@ -3,19 +3,11 @@ using Weft.Core.Store;
 
 namespace Weft.Core.Git;
 
-/// <summary>Reads where each checkout stands right now.</summary>
 public sealed class RepoStateReader(GitRunner git)
 {
-    /// <summary>
-    /// Reads branch, HEAD, remote and dirty count for every checkout inside the
-    /// workspace.
-    /// </summary>
     /// <remarks>
-    /// Checkouts outside the workspace are skipped: weft records what it can act
-    /// on, and a state it can never reconcile would be noise in every snapshot.
-    /// A checkout git refuses to answer about is skipped too, never recorded with
-    /// blank fields, which would be indistinguishable from a repository with no
-    /// remote and no branch.
+    /// Checkouts outside the workspace are skipped (never reconcilable), and so is one git will
+    /// not answer about: blank fields would read as a repository with no remote and no branch.
     /// </remarks>
     public async Task<IReadOnlyList<RepoState>> ReadAsync(
         IReadOnlyList<Repository> repos, int maxParallel = 8, CancellationToken ct = default)
@@ -39,9 +31,7 @@ public sealed class RepoStateReader(GitRunner git)
     {
         var dir = c.AbsolutePath;
 
-        // '--porcelain=v2 --branch' answers branch, HEAD and working-tree state in
-        // one invocation. Asking separately would triple the process count, and
-        // process startup is the entire cost of talking to git.
+        // One invocation answers branch, HEAD and tree state: process startup is the whole cost.
         var status = await git.RunAsync(dir, ct,
             "status", "--porcelain=v2", "--branch", "--untracked-files=all").ConfigureAwait(false);
         if (!status.Ok) return null;
@@ -55,7 +45,7 @@ public sealed class RepoStateReader(GitRunner git)
             if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
             {
                 branch = line["# branch.head ".Length..].Trim();
-                // git writes '(detached)' here, which is a state and not a name.
+                // '(detached)' is a state, not a name.
                 if (branch == "(detached)") branch = "";
             }
             else if (line.StartsWith("# branch.oid ", StringComparison.Ordinal))

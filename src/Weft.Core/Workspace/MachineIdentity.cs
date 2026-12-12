@@ -4,33 +4,19 @@ using System.Text.Json.Serialization;
 
 namespace Weft.Core.Workspace;
 
-/// <summary>Who this machine is, from the remote's point of view.</summary>
-/// <param name="Id">
-/// Stable for the life of the installation. A UUIDv7, so it sorts by creation
-/// time, which makes "which machine joined first" answerable without a separate
-/// field.
-/// </param>
-/// <param name="Name">Human label. Freely renameable; the id never moves.</param>
-/// <param name="Platform">OS, for display only.</param>
-/// <param name="CreatedUtc">When this identity was minted.</param>
+/// <param name="Id">Stable for the installation; a UUIDv7, so it sorts by creation time.</param>
+/// <param name="Name">Freely renameable; the id never moves.</param>
+/// <param name="Platform">For display only.</param>
 public sealed record MachineIdentity(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("platform")] string Platform,
     [property: JsonPropertyName("createdUtc")] DateTimeOffset CreatedUtc)
 {
-    /// <summary>
-    /// Mints a new identity.
-    /// </summary>
     /// <remarks>
-    /// The id is random, never derived from hostname or MAC address. A hostname
-    /// changes, two machines can share one, and cloned virtual machines share
-    /// both. Deriving identity from either produces two machines the remote
-    /// believes are one, which is the hardest class of sync bug to diagnose
-    /// because every symptom points somewhere else.
-    ///
-    /// The hostname is used as the default <em>name</em>, which is a label and
-    /// carries no meaning.
+    /// Random, never derived from hostname or MAC: both change or are shared (cloned VMs), and
+    /// two machines the remote believes are one is the hardest sync bug to diagnose. The
+    /// hostname is only the default name.
     /// </remarks>
     public static MachineIdentity Mint(string? name = null) => new(
         Guid.CreateVersion7().ToString("n"),
@@ -38,14 +24,7 @@ public sealed record MachineIdentity(
         Describe(),
         DateTimeOffset.UtcNow);
 
-    /// <summary>
-    /// A platform string a person can read.
-    /// </summary>
-    /// <remarks>
-    /// Environment.OSVersion.Platform returns "Unix" for macOS and for Linux
-    /// alike, so a machines table showing it tells you nothing about which is
-    /// which, which is exactly what the column is for.
-    /// </remarks>
+    /// <summary>OSVersion.Platform says "Unix" for both macOS and Linux, which is useless here.</summary>
     private static string Describe()
     {
         var os = OperatingSystem.IsMacOS() ? "macos"
@@ -71,12 +50,9 @@ public sealed record MachineIdentity(
 [JsonSourceGenerationOptions(WriteIndented = true)]
 public sealed partial class MachineJson : JsonSerializerContext;
 
-/// <summary>Reads and writes the machine identity file.</summary>
 /// <remarks>
-/// The identity lives under the user's home directory, not in the workspace.
-/// One machine has one identity however many workspaces it holds, and a
-/// workspace-local identity would be copied along with the workspace, producing
-/// two machines claiming the same id.
+/// Under the home directory, not the workspace: a workspace-local identity would be copied
+/// with it, giving two machines one id.
 /// </remarks>
 public static class MachineStore
 {
@@ -94,9 +70,7 @@ public static class MachineStore
         }
         catch (JsonException)
         {
-            // A corrupt identity file must not be silently replaced: minting a
-            // new id would make the remote treat this machine as a stranger and
-            // orphan everything it had already pushed.
+            // Never silently replaced: a new id would orphan everything this machine pushed.
             throw new InvalidOperationException(
                 $"The machine identity at '{p}' is unreadable. Repair or remove it deliberately: " +
                 "replacing it silently would give this machine a new identity and orphan its history.");

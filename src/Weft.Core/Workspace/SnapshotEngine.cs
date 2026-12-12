@@ -6,12 +6,10 @@ using Weft.Core.Store;
 
 namespace Weft.Core.Workspace;
 
-/// <summary>Which of the two things a snapshot records a credential turned up in.</summary>
-/// <remarks>
-/// Kept apart because the way out differs. Uncommitted work can be left behind
-/// with '--no-carry'; a loose file cannot, and offering that flag for one would
-/// send someone chasing a switch that changes nothing.
-/// </remarks>
+/// <summary>
+/// Kept apart because the way out differs: carried work can be left behind with
+/// '--no-carry', a loose file cannot.
+/// </summary>
 public enum SecretOrigin
 {
     /// <summary>A file the workspace holds directly, outside every repository.</summary>
@@ -24,42 +22,30 @@ public enum SecretOrigin
 /// <summary>One credential, and where it was about to be recorded from.</summary>
 public sealed record SecretHit(string Where, SecretOrigin Origin, SecretFinding Finding);
 
-/// <summary>Credentials were found in content about to be recorded.</summary>
-/// <remarks>
-/// Blocks the snapshot rather than warning and continuing. A warning that does not
-/// stop anything is read once and then never again, and the cost of the two
-/// mistakes is not comparable: a blocked snapshot is fixed in seconds, a key that
-/// reached the server is not.
-/// </remarks>
+/// <summary>
+/// Blocks rather than warns: a warning is read once, and a blocked snapshot is fixed in
+/// seconds while a key that reached the server is not.
+/// </summary>
 public sealed class SecretsFoundException(IReadOnlyList<SecretHit> findings)
     : Exception($"credentials found in content about to be recorded ({findings.Count} occurrence(s))")
 {
     public IReadOnlyList<SecretHit> Findings { get; } = findings;
 }
 
-/// <summary>What one snapshot cost and contained.</summary>
 public sealed record SnapshotResult
 {
     public required ChunkId Id { get; init; }
     public required Snapshot Snapshot { get; init; }
     public required ManifestDiff Diff { get; init; }
 
-    /// <summary>Content chunks written that the store did not already hold. This is what a push would send.</summary>
+    /// <summary>Chunks the store did not already hold: what a push would send.</summary>
     public required int NewChunks { get; init; }
     public required long NewBytes { get; init; }
 
-    /// <summary>
-    /// Bytes of the manifest itself that were new. Reported apart from content so
-    /// that the headline figure compares like with like: folding manifest chunks
-    /// into the content total once produced "100.82% of the workspace".
-    /// </summary>
+    /// <summary>Kept apart from content: folded in, it once produced "100.82% of the workspace".</summary>
     public required long ManifestBytes { get; init; }
 
-    /// <summary>
-    /// Bytes of carried patches that were new. Reported apart from file content
-    /// for the same reason as the manifest: a patch is not part of the workspace's
-    /// size, and folding it in once produced a share above 100%.
-    /// </summary>
+    /// <summary>Kept apart from content for the same reason: a patch is not part of the workspace.</summary>
     public required long CarriedBytes { get; init; }
 
     /// <summary>Uncommitted work recorded, per checkout.</summary>
@@ -69,34 +55,22 @@ public sealed record SnapshotResult
     public required long BytesRead { get; init; }
     public required long ElapsedMs { get; init; }
 
-    /// <summary>True when nothing changed since the parent, so no snapshot was recorded.</summary>
+    /// <summary>Nothing changed since the parent, so nothing was recorded.</summary>
     public required bool NoChange { get; init; }
 }
 
-/// <summary>Records the state of a workspace.</summary>
 public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner git)
 {
-    /// <summary>
-    /// Reads the workspace and records it.
-    /// </summary>
     /// <remarks>
-    /// Read-only with respect to the workspace: it opens files and asks git
-    /// questions, and writes nothing outside the object store and the HEAD
-    /// pointer. Snapshotting must always be safe to run, including while a build
-    /// is writing, which is why an unreadable file is skipped rather than fatal.
+    /// Writes nothing outside the object store and HEAD, and skips unreadable files: it must be
+    /// safe to run while a build is writing.
     /// </remarks>
     /// <param name="extraParents">
-    /// Additional parents, used to record a merge.
+    /// Records a merge. Carrying BOTH heads stops a resolved conflict from coming back on the
+    /// next merge, forever.
     /// </param>
-    /// <remarks>
-    /// A merge snapshot carrying BOTH heads is what stops a resolved conflict from
-    /// coming back. Without it the next merge finds the same common ancestor, sees
-    /// the same two divergent versions, and asks the same question again, forever.
-    /// </remarks>
     /// <param name="carryWork">
-    /// Capture uncommitted work in every checkout. On by default: this is the
-    /// safety net the tool exists for, and one that has to be asked for is one
-    /// nobody has switched on when the drive fails.
+    /// On by default: a safety net that must be asked for is off when the drive fails.
     /// </param>
     public async Task<SnapshotResult> CreateAsync(
         MachineIdentity machine, int maxParallel = 8,
@@ -132,16 +106,14 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    // The tree is live. A file deleted or locked between the walk
-                    // and the read is normal, not a failure of the snapshot.
+                    // The tree is live: a file deleted or locked since the walk is normal.
                     return;
                 }
 
                 Interlocked.Add(ref bytesRead, data.Length);
 
-                // Split and name first, store second. A file that turns out to
-                // hold a credential must not have left a trace in the store, and
-                // the scan cannot run until we know the file is new.
+                // Split and name first, store second: a file holding a credential must leave no trace in
+                // the store, and the scan needs to know the file is new.
                 var chunks = new List<ChunkId>();
                 var fresh = new List<(int Offset, int Length)>();
 
@@ -152,14 +124,8 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
                     chunks.Add(id);
                 }
 
-                // Scanned only when the file brings content the store does not
-                // already hold, which is what keeps a snapshot of an unchanged
-                // tree from re-reading every line of it. The consequence is worth
-                // stating: content already stored is not scanned again, because
-                // it is already on the server and refusing it now would cost the
-                // snapshot without taking anything back.
-                //
-                // Whole file, never chunk by chunk: a key that straddles a chunk
+                // Scanned only when it brings new content: stored content is already on the server, so
+                // refusing it now would take nothing back. Whole file, never per chunk: a key straddling a
                 // boundary is invisible to both halves.
                 if (fresh.Count > 0)
                 {
@@ -185,9 +151,7 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
             ? await CarryAsync(repos, maxParallel, ct).ConfigureAwait(false)
             : ([], []);
 
-        // Both sets are reported together. Refusing on the loose files first and
-        // the patches on the next run makes someone fix the same snapshot twice,
-        // and the second refusal reads like the first fix did not work.
+        // Both sets reported together: refusing them on two runs makes the first fix look failed.
         if (!looseFindings.IsEmpty || carryFindings.Count > 0)
             throw new SecretsFoundException([
                 .. looseFindings.OrderBy(f => f.Where, StringComparer.Ordinal),
@@ -215,18 +179,16 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
         var parentManifest = parentId is null ? new Manifest([]) : LoadManifest(parentId.Value);
         var diff = ManifestDiff.Between(parentManifest, manifest);
 
-        // Nothing moved and no repository changed: recording a snapshot would add
-        // a node to the graph carrying no information, and a machine left running
-        // would fill the history with them.
+        // Nothing moved: a snapshot would carry no information, and a machine left running would
+        // fill the history with them.
         var merging = extraParents is { Count: > 0 };
         var parentSnapshot = parentId is null ? null : LoadSnapshot(parentId.Value);
         var reposUnchanged = parentSnapshot is not null && SameRepos(parentSnapshot.Repos, repoStates);
         var carryUnchanged = parentSnapshot is not null
             && SameCarried(parentSnapshot.Carried, carried.Select(c => c.Work).ToList());
 
-        // A merge is always recorded, even when it changed no file. The snapshot
-        // exists to say "these two histories are now one", and skipping it because
-        // nothing moved would leave the two heads forever divergent.
+        // A merge is always recorded: it says "these histories are now one", or the heads stay
+        // divergent.
         if (!merging && diff.IsEmpty && reposUnchanged && carryUnchanged)
         {
             return new SnapshotResult
@@ -292,15 +254,9 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
         return parents;
     }
 
-    /// <summary>
-    /// Captures uncommitted work in every checkout inside the workspace.
-    /// </summary>
     /// <remarks>
-    /// Scanned for credentials BEFORE anything is stored, and the findings are
-    /// returned rather than thrown so the caller can refuse once for the whole
-    /// snapshot. A patch is git-tracked content, so the path-based ignore rules
-    /// cannot help: a key pasted into a source file while debugging sits in a path
-    /// nobody would ever have listed.
+    /// Scanned BEFORE anything is stored; findings are returned so the caller refuses once. A
+    /// patch is tracked content, so path-based ignore rules cannot catch a pasted key.
     /// </remarks>
     private async Task<(IReadOnlyList<(CarriedWork Work, int NewChunks, long NewBytes)> Work,
                        IReadOnlyList<SecretHit> Findings)> CarryAsync(
@@ -320,9 +276,8 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
                 if (patch is not null) patches.Add(patch);
             }).ConfigureAwait(false);
 
-        // Returned rather than thrown, so the caller can report these alongside
-        // anything found in loose files. Nothing below this point runs when there
-        // is a finding, so no chunk of a patch holding a credential is stored.
+        // Returned rather than thrown, to report alongside loose files. With a finding, nothing
+        // below runs, so no chunk of the patch is stored.
         var findings = patches
             .OrderBy(p => p.RepoPath, StringComparer.Ordinal)
             .SelectMany(p => SecretScanner.Scan(p.Patch)
@@ -373,7 +328,7 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
 
     public Snapshot LoadSnapshot(ChunkId id) => Snapshot.Parse(store.Get(id));
 
-    /// <summary>Reassembles a manifest from its chunks and checks the result against its recorded hash.</summary>
+    /// <summary>Checks the reassembly against its recorded hash.</summary>
     public Manifest LoadManifest(ChunkId snapshotId)
     {
         var snapshot = LoadSnapshot(snapshotId);
@@ -385,7 +340,7 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
         var offset = 0;
         foreach (var p in parts) { p.CopyTo(buffer, offset); offset += p.Length; }
 
-        // Chunks verify individually, but nothing so far has checked their ORDER.
+        // Chunks verify individually, but nothing has checked their ORDER.
         var actual = ChunkId.Of(buffer);
         if (actual != snapshot.ManifestId) throw new CorruptObjectException(snapshot.ManifestId, actual);
 
@@ -399,9 +354,8 @@ public sealed class SnapshotEngine(WeftRoot root, ObjectStore store, GitRunner g
     {
         if (OperatingSystem.IsWindows()) return false;
 
-        // Owner execute bit. Read and write bits are deliberately not carried:
-        // they belong to the account that will hold the file, and copying them
-        // between machines with different users makes files unreadable on arrival.
+        // Owner execute only: read and write bits belong to the receiving account, and copying
+        // them between users makes files unreadable on arrival.
         return (info.UnixFileMode & UnixFileMode.UserExecute) != 0;
     }
 }

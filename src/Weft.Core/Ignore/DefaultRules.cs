@@ -1,19 +1,10 @@
 namespace Weft.Core.Ignore;
 
 /// <summary>
-/// The rules a fresh <c>weft init</c> writes out.
+/// Written by <c>weft init</c>, and for LOOSE files only: inside a repository git decides. So
+/// a blanket 'bin' or 'dist' rule cannot lose tracked files ('infra/server/dev/bin' holds 25),
+/// since those come from git and never from the walk.
 /// </summary>
-/// <remarks>
-/// These govern <b>loose files only</b>, that is, files outside every git
-/// checkout. Anything inside a repository is decided by git itself, which
-/// already honours that repository's .gitignore.
-///
-/// That distinction removes a whole class of mistake. A blanket 'bin' or 'dist'
-/// rule looks obviously right and is wrong: on the reference tree,
-/// 'infra/server/dev/bin' holds 25 tracked shell scripts and 'knowledge/mcp/dist'
-/// holds 2 tracked files. Because those paths come from git and never from the
-/// walk, weft cannot lose them however aggressive these defaults are.
-/// </remarks>
 public static class DefaultRules
 {
     /// <summary>Regenerable output. Overridable.</summary>
@@ -71,13 +62,9 @@ public static class DefaultRules
         """;
 
     /// <summary>
-    /// Confidential. Not overridable, not by --force.
+    /// Confidential, not overridable, not by --force: everything snapshotted reaches the remote.
+    /// Negation is rejected here; '=name' exempts one literal name and cannot widen to a class.
     /// </summary>
-    /// <remarks>
-    /// Everything snapshotted reaches the remote, so a mistake here does not stay
-    /// on one machine. Negation is rejected in this file; '=name' exempts one
-    /// exact literal name and cannot widen to a class.
-    /// </remarks>
     public const string Never = """
         # weft never: confidential. These are refused, and no flag overrides them.
         # Negation ('!') is a parse error here on purpose.

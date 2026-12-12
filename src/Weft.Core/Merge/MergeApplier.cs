@@ -5,7 +5,6 @@ using Weft.Core.Workspace;
 
 namespace Weft.Core.Merge;
 
-/// <summary>What applying a merge did.</summary>
 public sealed record ApplyResult
 {
     public required int Written { get; init; }
@@ -27,27 +26,16 @@ public sealed record MergeState(
 [JsonSourceGenerationOptions(WriteIndented = true)]
 public sealed partial class MergeStateJson : JsonSerializerContext;
 
-/// <summary>
-/// Writes a decided merge to disk.
-/// </summary>
 /// <remarks>
-/// <para>The only part of weft that touches the working tree, and it only ever
-/// touches loose files. Anything inside a git checkout is absent from the
-/// manifest by construction, because the walk stops at every repository: there is
-/// no code path here that could reach one.</para>
-///
-/// <para><b>Conflict markers are never written into a file.</b> A file carrying
-/// '&lt;&lt;&lt;&lt;&lt;&lt;&lt;' is broken for every tool that reads it, and if
-/// nobody notices it stays broken. Instead the file on disk keeps working, holding
-/// this machine's version, and the other version is written beside it. Nothing is
-/// destroyed, nothing stops working, and the decision waits.</para>
+/// The only part of weft that touches the working tree, and only loose files: the walk stops
+/// at every repository, so no path here can reach one. Conflict markers are never written:
+/// the file keeps this machine's working version and the other one goes beside it.
 /// </remarks>
 public sealed class MergeApplier(WeftRoot root, ObjectStore store)
 {
-    /// <summary>Suffix for the other machine's version of a conflicted file.</summary>
     public const string TheirsSuffix = ".weft-theirs";
 
-    /// <summary>Suffix for the common ancestor, so a manual three-way merge is possible.</summary>
+    /// <summary>The common ancestor, so a manual three-way merge is possible.</summary>
     public const string BaseSuffix = ".weft-base";
 
     public const string StateFile = "MERGE";
@@ -59,10 +47,8 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
         var conflicts = new List<string>();
         var notes = new List<(string, string)>();
 
-        // Paths that this filesystem cannot tell apart. A Linux machine can hold
-        // 'README.md' and 'readme.md' at once; on macOS and Windows they are one
-        // file, so writing both means the second silently replaces the first and
-        // one machine's content disappears with nothing to say so.
+        // 'README.md' and 'readme.md' coexist on Linux but are one file on macOS and Windows:
+        // writing both would silently drop one machine's content.
         var colliding = CaseCollisions(outcome);
 
         foreach (var item in outcome.Items)
@@ -113,18 +99,14 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
         };
     }
 
-    /// <summary>
-    /// Paths that differ only in case, on a filesystem that cannot tell them apart.
-    /// </summary>
     /// <remarks>
-    /// Reported as conflicts rather than resolved. Picking one is a decision about
-    /// which machine's file survives, and weft has no basis for making it; writing
-    /// both in turn makes the decision anyway, by arrival order, and says nothing.
+    /// Reported as conflicts: picking one decides which machine's file survives, and writing both
+    /// in turn decides it by arrival order, silently.
     /// </remarks>
     private HashSet<string> CaseCollisions(MergeOutcome outcome)
         => FindCaseCollisions(outcome.Items, CaseInsensitive.Value);
 
-    /// <summary>Exposed so both branches can be checked without a second filesystem.</summary>
+    /// <summary>Exposed so both branches can be tested without a second filesystem.</summary>
     public static HashSet<string> FindCaseCollisions(IReadOnlyList<MergeItem> items, bool caseInsensitive)
     {
         if (!caseInsensitive) return [];
@@ -141,14 +123,9 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
     private Lazy<bool>? _caseInsensitive;
 
     /// <summary>
-    /// Asks the filesystem rather than the operating system.
+    /// Asks the filesystem, not the OS: macOS and Linux each have volumes of either kind, so a
+    /// file is written and looked for under another case.
     /// </summary>
-    /// <remarks>
-    /// macOS is case-insensitive by default and case-sensitive when the volume was
-    /// formatted that way; Linux is usually sensitive but not on a mounted exFAT
-    /// share. Deciding from the OS name would be wrong on both, so a file is
-    /// written and looked for under another case.
-    /// </remarks>
     private bool ProbeCaseSensitivity()
     {
         var name = "weft-case-probe-" + Guid.NewGuid().ToString("n");
@@ -162,8 +139,7 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Cannot tell. Assumed insensitive, which only ever costs a conflict
-            // to resolve by hand; assuming the other way costs a lost file.
+            // Cannot tell: insensitive only costs a manual conflict, the other way a lost file.
             return true;
         }
         finally
@@ -172,13 +148,8 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
         }
     }
 
-    /// <summary>
-    /// Puts the other version, and the ancestor, beside the file.
-    /// </summary>
     /// <remarks>
-    /// The file itself is left exactly as it is. Whatever was working before the
-    /// merge keeps working while the decision is pending, which is the difference
-    /// between a sync tool you can run mid-afternoon and one you cannot.
+    /// The file is left as it is, so what worked before keeps working while the decision waits.
     /// </remarks>
     private void MaterialiseConflict(MergeOutcome outcome, MergeItem item)
     {
@@ -222,9 +193,8 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
         var full = Resolve(relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
-        // Written through a temp file and renamed. A process killed mid-write
-        // would otherwise leave a truncated file that looks like the merge's
-        // considered answer.
+        // Temp file then rename: a killed write would leave a truncated file that looks like the
+        // merge's answer.
         var temp = full + ".weft-tmp";
         File.WriteAllBytes(temp, content);
         File.Move(temp, full, overwrite: true);
@@ -237,9 +207,8 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
 
         File.Delete(full);
 
-        // A directory left empty by a deletion is noise, and it makes the tree
-        // look like it still holds something. Removed upwards, stopping at the
-        // first directory that is not empty and never at the root.
+        // Empty directories left by a deletion are removed upwards, stopping at the first
+        // non-empty one and never at the root.
         var dir = Path.GetDirectoryName(full);
         while (dir is not null && !PathsEqual(dir, root.Path))
         {
@@ -252,14 +221,9 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
     }
 
     /// <summary>
-    /// Turns a manifest path into an absolute one, refusing anything that escapes
-    /// the workspace.
+    /// Refuses anything that escapes the workspace: the manifest comes from another machine, and
+    /// '../../.ssh/authorized_keys' would otherwise be written where it points.
     /// </summary>
-    /// <remarks>
-    /// The manifest arrives from another machine. A path of '../../.ssh/authorized_keys'
-    /// would be written wherever it pointed, so this is the boundary that makes a
-    /// hostile or corrupt manifest unable to reach outside the workspace.
-    /// </remarks>
     private string Resolve(string relativePath)
     {
         if (Path.IsPathRooted(relativePath))
@@ -279,8 +243,6 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
             Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar),
             Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar),
             StringComparison.Ordinal);
-
-    // ---------- state ----------
 
     private string StatePath => Path.Combine(root.MetaPath, StateFile);
 
@@ -307,11 +269,10 @@ public sealed class MergeApplier(WeftRoot root, ObjectStore store)
 
     public void ClearState() => SaveState(null);
 
-    /// <summary>Conflicts whose companion files are still lying around, so still unresolved.</summary>
+    /// <summary>Companion files still on disk, so still unresolved.</summary>
     public IReadOnlyList<string> UnresolvedOf(MergeState state)
         => state.Conflicts.Where(p => File.Exists(Resolve(p + TheirsSuffix))).ToList();
 
-    /// <summary>Removes the companion files once a conflict has been settled.</summary>
     public void ClearCompanions(string relativePath)
     {
         foreach (var suffix in new[] { TheirsSuffix, BaseSuffix })

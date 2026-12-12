@@ -5,7 +5,7 @@ using Weft.Core.Ui;
 
 namespace Weft.Cli.Tui;
 
-/// <summary>Turns the state into something to draw. Reads nothing, changes nothing.</summary>
+/// <summary>Reads nothing, changes nothing.</summary>
 internal static class TuiView
 {
     public static IRenderable Render(UiState s, int width, int height)
@@ -36,9 +36,7 @@ internal static class TuiView
                 ? $"[blue]{d.Head[..12]}[/] [green]on the server[/]"
                 : $"[blue]{d.Head[..12]}[/] [yellow]not pushed[/]";
 
-        // The path is trimmed from the LEFT. Its tail is what identifies a
-        // workspace; cutting the end would leave several of them looking alike,
-        // and letting it wrap pushes the rest of the line out of view.
+        // Trimmed from the LEFT: the tail identifies a workspace.
         var room = Math.Max(20, width - d.MachineName.Length - 34);
         var path = Shorten(d.WorkspacePath);
         if (path.Length > room) path = "…" + path[^(room - 1)..];
@@ -66,16 +64,12 @@ internal static class TuiView
         return new Panel(new Markup(keys + status)).Expand().Border(BoxBorder.None);
     }
 
-    // ---------- overview ----------
-
     private static IRenderable Overview(UiState s)
     {
         var d = s.Data;
         var parts = new List<IRenderable>();
 
-        // Attention comes FIRST and unprompted. This is the screen someone opens
-        // to find out whether anything is wrong, and burying it under a status
-        // table would answer a question nobody asked.
+        // Attention FIRST: this screen is opened to learn whether anything is wrong.
         if (d.Attention.Count > 0)
         {
             var t = new Table().Border(TableBorder.Rounded).BorderColor(Color.Yellow).Expand();
@@ -124,8 +118,6 @@ internal static class TuiView
         _ => "[dim]?[/]",
     };
 
-    // ---------- conflicts ----------
-
     private static IRenderable Conflicts(UiState s, int rows)
     {
         var t = new Table().Border(TableBorder.Rounded).Expand();
@@ -152,8 +144,6 @@ internal static class TuiView
             t);
     }
 
-    // ---------- diff ----------
-
     private static IRenderable Diff(UiState s, int width, int rows)
     {
         var c = s.CurrentConflict;
@@ -161,16 +151,12 @@ internal static class TuiView
 
         var aligned = SideBySide.Align(c.Ours, c.Theirs);
         var window = Window(aligned.Count, s.Scroll, rows, anchorAtTop: true);
-        // The panel this goes inside costs a border and a padding on each side.
-        // Over-estimating the width by even one character makes every long line
-        // wrap, and a wrapped row breaks the alignment the whole view exists for,
-        // so the estimate errs low.
+        // The panel costs a border and padding on each side; one character too many wraps every
+        // long line and breaks the alignment, so the estimate errs low.
         var column = DiffLayout.ColumnFor(width - 4);
 
-        // Composed line by line rather than handed to a table. A table sizes its
-        // columns from its headers and content, so the two sides come out
-        // different widths and one of them wraps: the reader then sees more of one
-        // version than the other, which biases a choice meant to be between equals.
+        // Line by line, not a table: a table sizes columns from content, so one side wraps and the
+        // reader sees more of one version.
         var lines = new List<IRenderable>
         {
             new Markup($"[dim]{"#".PadLeft(DiffLayout.GutterWidth)}[/]  "
@@ -213,8 +199,6 @@ internal static class TuiView
     private static string Pad(string text, int width)
         => text.Length >= width ? text[..width] : text.PadRight(width);
 
-    // ---------- help ----------
-
     private static IRenderable Help()
     {
         var t = new Table().Border(TableBorder.None).HideHeaders();
@@ -239,16 +223,7 @@ internal static class TuiView
         return new Panel(t).Header("[bold] keys [/]").Expand();
     }
 
-    // ---------- shared ----------
-
-    /// <summary>
-    /// The slice of a list to draw, keeping the cursor on screen.
-    /// </summary>
-    /// <remarks>
-    /// The cursor is kept a little away from the edge so there is always context
-    /// after it. A list that scrolls only once the selection reaches the last row
-    /// makes it impossible to see what is coming.
-    /// </remarks>
+    /// <summary>Keeps the cursor away from the edge, so what comes next stays visible.</summary>
     private static (int First, int Last) Window(int count, int cursor, int rows, bool anchorAtTop = false)
     {
         if (count <= rows) return (0, count);

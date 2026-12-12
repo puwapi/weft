@@ -8,12 +8,11 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Commands;
 
-/// <summary>Everything that talks to a server, plus the key that keeps it out.</summary>
 internal static class RemoteCommands
 {
     private sealed record Context(WeftRoot Root, WorkspaceKey Key, MachineIdentity Machine);
 
-    /// <summary>Loads what every remote command needs, or explains exactly what is missing.</summary>
+    /// <summary>Or explains exactly what is missing.</summary>
     private static Context? Load(string? rootOverride)
     {
         var root = WeftRoot.Discover(rootOverride ?? Directory.GetCurrentDirectory());
@@ -36,8 +35,6 @@ internal static class RemoteCommands
 
         return new Context(root, key, MachineStore.LoadOrMint());
     }
-
-    // ---------- key ----------
 
     public static Task<int> KeyShowAsync(string? rootOverride, bool reveal)
     {
@@ -96,17 +93,14 @@ internal static class RemoteCommands
         return Task.FromResult(0);
     }
 
-    // ---------- remote ----------
-
     public static async Task<int> RemoteAddAsync(
         string? rootOverride, string url, string joinSecret, bool insecure, CancellationToken ct)
     {
         var ctx = Load(rootOverride);
         if (ctx is null) return 1;
 
-        // Judged before anything is sent. The join secret is in this command's
-        // arguments, so the first request already carries a credential: checking
-        // after the probe would mean checking after the leak.
+        // Judged before anything is sent: the join secret is already in this command's first
+        // request, so checking after the probe would be checking after the leak.
         var verdict = RemoteUrl.Check(url, insecure);
         if (!verdict.Ok)
         {
@@ -137,9 +131,8 @@ internal static class RemoteCommands
             return 1;
         }
 
-        // Caught here rather than after the first push. Enrolling with the wrong
-        // key uploads objects nobody else can read, and the mistake would surface
-        // much later, on someone else's machine, as an authentication failure.
+        // Caught at enrolment: the wrong key uploads objects nobody can read, and it would surface
+        // much later on someone else's machine.
         if (!string.IsNullOrEmpty(info.WorkspaceFingerprint)
             && info.WorkspaceFingerprint != ctx.Key.Fingerprint())
         {
@@ -169,7 +162,7 @@ internal static class RemoteCommands
         return 0;
     }
 
-    /// <summary>Lists the machines the server knows, and whether each is still allowed in.</summary>
+    /// <summary>And whether each is still allowed in.</summary>
     public static async Task<int> RemoteMachinesAsync(string? rootOverride, CancellationToken ct)
     {
         var s = Prepare(rootOverride);
@@ -219,15 +212,10 @@ internal static class RemoteCommands
         }
     }
 
-    /// <summary>
-    /// Withdraws a machine's token.
-    /// </summary>
     /// <remarks>
-    /// Asks for the join secret rather than using this machine's token, and says
-    /// plainly what revoking does not do: the workspace key is on the revoked
-    /// machine's disk, and no server-side action can reach it. Someone who thinks
-    /// a revoked laptop can no longer read what it already holds is worse off than
-    /// someone who knows they have to rotate the key.
+    /// Asks for the join secret, and says plainly that the workspace key stays on the revoked
+    /// machine's disk: believing a revoked laptop can no longer read what it holds is worse than
+    /// knowing the key must be rotated.
     /// </remarks>
     public static async Task<int> RemoteRevokeAsync(
         string? rootOverride, string machineId, string joinSecret, CancellationToken ct)
@@ -264,13 +252,9 @@ internal static class RemoteCommands
         }
     }
 
-    /// <summary>
-    /// Asks the server to move objects no head needs into its trash.
-    /// </summary>
     /// <remarks>
-    /// A dry run unless <paramref name="apply"/> is set, and it says so on every
-    /// run, because a report that reads like an action is how someone concludes
-    /// the space was already reclaimed.
+    /// A dry run unless <paramref name="apply"/>, said on every run: a report that reads like an
+    /// action makes people think the space was reclaimed.
     /// </remarks>
     public static async Task<int> RemoteGcAsync(
         string? rootOverride, string joinSecret, bool apply, int? retainDays, CancellationToken ct)
@@ -336,8 +320,6 @@ internal static class RemoteCommands
             return 0;
         }
     }
-
-    // ---------- push and pull ----------
 
     public static async Task<int> PushAsync(string? rootOverride, CancellationToken ct)
     {
@@ -419,9 +401,7 @@ internal static class RemoteCommands
                 var hit = result.Fetched.FirstOrDefault(f => f.Machine.MachineId == h.MachineId);
                 var snap = hit.Snapshot;
 
-                // The LOCAL id, never the server's. They are different names for
-                // the same snapshot, and showing the server's makes what you just
-                // pushed look like something else when it comes back.
+                // The LOCAL id: the server's name would make what was just pushed look like something else.
                 var shown = snap is not null
                     ? $"[blue]{hit.LocalId.ToString()[..12]}[/]"
                     : h.Snapshot is null
@@ -443,16 +423,13 @@ internal static class RemoteCommands
                 : $"[green]Fetched[/] [dim]{result.ObjectsFetched} objects, {Bytes(result.BytesFetched)} "
                   + $"in {result.ElapsedMs} ms[/]");
 
-            // Said plainly, every time. Someone who runs 'pull' and sees a table
-            // may reasonably assume their files changed; nothing on disk moved,
-            // and pretending otherwise would be the more dangerous surprise.
+            // Said every time: after 'pull', nothing on disk moved, and assuming otherwise is the
+            // dangerous surprise.
             AnsiConsole.MarkupLine("[dim]Objects are in the local store. Nothing was written into your "
                 + "working tree: deciding that is the merge step, which is not built yet.[/]");
             return 0;
         }
     }
-
-    // ---------- shared ----------
 
     private static (Context Ctx, RemoteClient Client)? Prepare(string? rootOverride)
     {
@@ -467,9 +444,7 @@ internal static class RemoteCommands
             return null;
         }
 
-        // Repeated on every push and pull rather than only at 'remote add'. A
-        // warning shown once, months ago, on a machine someone else set up, is
-        // not a warning anyone has seen.
+        // Repeated on every push and pull: a warning shown once, months ago, is not seen.
         var warning = RemoteUrl.WarnAbout(remote.Url);
         if (warning is not null) AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(warning)}[/]");
 

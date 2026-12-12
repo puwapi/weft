@@ -3,25 +3,14 @@ using System.Text.RegularExpressions;
 
 namespace Weft.Core.Safety;
 
-/// <summary>Something that should not leave this machine.</summary>
-/// <param name="Kind">What it looks like.</param>
-/// <param name="Line">1-based line it was found on.</param>
+/// <param name="Line">1-based.</param>
 /// <param name="Excerpt">Enough context to find it, with the secret itself masked.</param>
 public sealed record SecretFinding(string Kind, int Line, string Excerpt);
 
-/// <summary>
-/// Looks for credentials in content about to be recorded.
-/// </summary>
 /// <remarks>
-/// <para>The ignore rules govern paths, and a path-based rule cannot help here:
-/// carried work is a patch over git-tracked files, so a key pasted into a source
-/// file while debugging is in a path nobody would ever have listed. Everything
-/// recorded reaches the server, so this is the last place to catch it.</para>
-///
-/// <para>Deliberately narrow. Patterns that fire on benign code train people to
-/// pass --force by reflex, and a scanner everyone bypasses is worse than none:
-/// it costs friction and buys nothing. Every pattern here matches a shape that is
-/// almost never anything but a real credential.</para>
+/// Carried work is a patch over tracked files, which path rules cannot catch, and everything
+/// recorded reaches the server: this is the last place. Deliberately narrow: false positives
+/// train people to pass --force, and a scanner everyone bypasses is worse than none.
 /// </remarks>
 public static partial class SecretScanner
 {
@@ -40,7 +29,7 @@ public static partial class SecretScanner
         ("PEM certificate bundle",          PemBlock()),
     ];
 
-    /// <summary>Scans UTF-8 content. Binary is skipped: a false positive on a JPEG helps nobody.</summary>
+    /// <summary>UTF-8 only: a false positive on a JPEG helps nobody.</summary>
     public static IReadOnlyList<SecretFinding> Scan(ReadOnlySpan<byte> content)
     {
         if (content.IndexOf((byte)0) >= 0) return [];
@@ -68,13 +57,9 @@ public static partial class SecretScanner
     }
 
     /// <summary>
-    /// Keeps enough of the line to locate it, and none of the secret.
+    /// None of the secret: the message lands in scrollback and pastes, and printing the key would
+    /// be its own leak.
     /// </summary>
-    /// <remarks>
-    /// The message goes to a terminal, into scrollback, and often into a paste.
-    /// Reporting "you are about to leak this key" by printing the key would be
-    /// its own leak.
-    /// </remarks>
     private static string Mask(string line, Match match)
     {
         var trimmed = line.TrimStart();
@@ -90,8 +75,7 @@ public static partial class SecretScanner
         return masked.Length > 120 ? masked[..120] + "..." : masked;
     }
 
-    // A prefix plus a fixed length is what makes these safe to match: the shape is
-    // issued by one service and is not something a person types by accident.
+    // A prefix plus a fixed length, issued by one service: not something typed by accident.
     [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----")] private static partial Regex PrivateKey();
     [GeneratedRegex(@"-----BEGIN CERTIFICATE-----")] private static partial Regex PemBlock();
     [GeneratedRegex(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")] private static partial Regex AwsKey();
@@ -103,9 +87,8 @@ public static partial class SecretScanner
     [GeneratedRegex(@"\bsk-ant-[A-Za-z0-9\-_]{20,}\b")] private static partial Regex AnthropicKey();
     [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}")] private static partial Regex JsonWebToken();
 
-    // A password inside a URL. The scheme list keeps it to things that really are
-    // connection strings, and requiring a non-trivial password keeps it off
-    // 'postgres://user@localhost' and off documentation placeholders.
+    // A password inside a URL: the scheme list keeps it to connection strings, and a
+    // non-trivial password keeps it off placeholders.
     [GeneratedRegex(@"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql)://[^\s:/@]+:(?!password\b|changeme\b|xxx+\b|\*+\b|<)[^\s:/@]{6,}@")]
     private static partial Regex ConnectionString();
 }

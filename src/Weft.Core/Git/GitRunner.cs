@@ -3,30 +3,19 @@ using System.Text;
 
 namespace Weft.Core.Git;
 
-/// <summary>Outcome of one git invocation.</summary>
 public readonly record struct GitResult(int ExitCode, string StdOut, string StdErr)
 {
     public bool Ok => ExitCode == 0;
 
-    /// <summary>Non-empty stdout lines.</summary>
     public string[] Lines => StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                                    .Select(l => l.TrimEnd('\r'))
                                    .ToArray();
 }
 
-/// <summary>
-/// Runs the git binary.
-/// </summary>
 /// <remarks>
-/// <para>weft shells out to git rather than linking a git library, on purpose.
-/// libgit2 diverges from git on gitignore edge cases, worktrees and sparse
-/// checkout, and it honours neither hooks, nor the credential helper, nor the
-/// SSH agent. The reference tree has eleven worktrees across one repository,
-/// six of them under the system temp directory: exactly where a reimplementation
-/// drifts from the real thing.</para>
-///
-/// <para>Correctness here is not negotiable, and the measured cost of asking git
-/// is about 100 ms for 49 repositories in parallel.</para>
+/// Shells out to git instead of linking libgit2, which diverges on gitignore, worktrees and
+/// sparse checkout and ignores hooks, credential helpers and the SSH agent. Asking git costs
+/// ~100 ms for 49 repositories in parallel.
 /// </remarks>
 public sealed class GitRunner
 {
@@ -43,8 +32,8 @@ public sealed class GitRunner
         => RunAsync(workingDirectory, null, ct, args);
 
     /// <param name="environment">
-    /// Extra variables for this invocation only. Used to point git at a throwaway
-    /// index, so a read-only capture never disturbs what the user has staged.
+    /// This invocation only: points git at a throwaway index so a capture never disturbs what
+    /// the user staged.
     /// </param>
     public async Task<GitResult> RunAsync(
         string workingDirectory, IReadOnlyDictionary<string, string>? environment,
@@ -65,10 +54,8 @@ public sealed class GitRunner
 
         foreach (var a in args) psi.ArgumentList.Add(a);
 
-        // Keep git non-interactive and independent of the ambient environment.
-        // A credential prompt inside a background scan would hang forever, and
-        // an alias or a pager configured by the user would corrupt the output we
-        // are about to parse.
+        // Non-interactive and independent of the environment: a credential prompt would hang a
+        // background scan, and a user alias or pager would corrupt the parsed output.
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";   // never take index.lock just to read
         psi.Environment["GIT_PAGER"] = "cat";
@@ -81,10 +68,8 @@ public sealed class GitRunner
         if (!proc.Start())
             return new GitResult(-1, "", "could not start git");
 
-        // stdout and stderr are drained concurrently. Reading one to completion
-        // before the other deadlocks as soon as git fills the pipe it is not
-        // being read from, which happens on large repositories and not on small
-        // ones: the failure would only appear under load.
+        // Drained concurrently: reading one to the end deadlocks once git fills the other pipe,
+        // which only happens on large repositories.
         var outTask = proc.StandardOutput.ReadToEndAsync(ct);
         var errTask = proc.StandardError.ReadToEndAsync(ct);
 
@@ -113,7 +98,7 @@ public sealed class GitRunner
         catch (NotSupportedException) { /* platform refuses tree kill */ }
     }
 
-    /// <summary>Whether a usable git binary is on PATH, and which version.</summary>
+    /// <summary>Which version, or null when no usable git is on PATH.</summary>
     public async Task<string?> ProbeAsync(CancellationToken ct = default)
     {
         try

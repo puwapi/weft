@@ -7,7 +7,6 @@ using Weft.Core.Workspace;
 
 namespace Weft.Cli.Tui;
 
-/// <summary>Reads the workspace into something the screen can draw.</summary>
 internal static class TuiData
 {
     public static async Task<UiData> LoadAsync(WeftRoot root, CancellationToken ct)
@@ -31,7 +30,6 @@ internal static class TuiData
         var attention = new List<AttentionRow>();
         var conflicts = new List<ConflictRow>();
 
-        // A merge waiting on a decision, and the files it could not settle.
         var pending = applier.LoadState();
         if (pending is not null)
         {
@@ -55,7 +53,7 @@ internal static class TuiData
             ? []
             : Snapshot.Parse(store.Get(head.Value)).Carried.Select(c => c.RepoPath).ToHashSet(StringComparer.Ordinal);
 
-        // The question the whole tool exists for, asked before anything else.
+        // The question the tool exists for, asked first.
         foreach (var r in live.Where(r => r.DirtyFiles > 0))
         {
             if (!carried.Contains(r.Path))
@@ -90,13 +88,9 @@ internal static class TuiData
         };
     }
 
-    /// <summary>
-    /// Carries out a decision the screen made.
-    /// </summary>
     /// <remarks>
-    /// Deletes the companion files, which is the same signal 'weft merge --continue'
-    /// looks for. Resolving here and resolving in an editor therefore mean exactly
-    /// the same thing, and neither can leave the other's idea of "settled" behind.
+    /// Deletes the companion files, the same signal 'weft merge --continue' reads: resolving here
+    /// or in an editor means exactly the same thing.
     /// </remarks>
     public static string Resolve(WeftRoot root, ObjectStore store, UiCommand command)
     {
@@ -114,9 +108,7 @@ internal static class TuiData
 
                 if (!File.Exists(source)) return $"{theirs.Path} was already settled";
 
-                // Through a temp file and a rename, like every other write: a
-                // process killed here would otherwise leave a half-copied file
-                // under the real name, which reads as a considered answer.
+                // Temp file and rename: a killed copy would leave a half file that reads as an answer.
                 var temp = target + ".weft-tmp";
                 File.Copy(source, temp, overwrite: true);
                 File.Move(temp, target, overwrite: true);

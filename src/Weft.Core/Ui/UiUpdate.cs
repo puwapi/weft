@@ -2,23 +2,16 @@ using Weft.Core.Merge;
 
 namespace Weft.Core.Ui;
 
-/// <summary>
-/// Every navigation and every decision, as a pure function of state and key.
-/// </summary>
 /// <remarks>
-/// Nothing here reads a file, draws anything, or looks at a terminal. That is what
-/// makes the rules below testable, and they are exactly the rules that go wrong in
-/// a terminal interface: a selection that runs past the end of a list, a scroll
-/// that keeps going on a short file, a destructive key that stays live on a screen
-/// where it means nothing.
+/// Pure: no file, no drawing, no terminal. That is what makes testable the rules that go
+/// wrong in a terminal UI (selection past the end, endless scroll, a destructive key live
+/// on a screen where it means nothing).
 /// </remarks>
 public static class UiUpdate
 {
     public static UiStep Handle(UiState state, UiKey key, int viewportRows)
     {
-        // Help is a modal layer: any key closes it, and nothing underneath acts on
-        // that key. Letting a keystroke both dismiss help and do something would
-        // make it possible to resolve a conflict while reading the key list.
+        // Help is modal: a key only closes it, so no conflict gets resolved while reading the list.
         if (state.ShowHelp)
             return new UiStep(state with { ShowHelp = false, Status = null });
 
@@ -40,8 +33,7 @@ public static class UiUpdate
 
     private static UiStep Overview(UiState s, UiKey key) => key switch
     {
-        // Reachable only when there is something to see. Offering an empty screen
-        // teaches people the key does nothing.
+        // Reachable only when there is something to see.
         UiKey.NextScreen or UiKey.Enter when s.Data.Conflicts.Count > 0
             => new UiStep(s with { Screen = UiScreen.Conflicts, Selected = 0, Status = null }),
 
@@ -79,8 +71,7 @@ public static class UiUpdate
 
         var rows = SideBySide.Align(conflict.Ours, conflict.Theirs).Count;
 
-        // The last line can reach the top of the viewport and no further. Without
-        // this the view scrolls into empty space and the file appears to vanish.
+        // The last line reaches the top of the viewport and no further, or the file seems to vanish.
         var maxScroll = Math.Max(0, rows - 1);
 
         return key switch
@@ -102,14 +93,9 @@ public static class UiUpdate
         };
     }
 
-    /// <summary>
-    /// Settles one conflict.
-    /// </summary>
     /// <remarks>
-    /// The list is not shortened here. The file has not been written yet, and a
-    /// screen that removed the row before the write succeeded would tell the user
-    /// something that is not true. The loop reloads once the command has run, and
-    /// the row disappears then, because it really is settled.
+    /// The row stays until the loop reloads after the write: removing it before the write
+    /// succeeded would tell the user something untrue.
     /// </remarks>
     private static UiStep Resolve(UiState s, bool ours)
     {
@@ -125,11 +111,7 @@ public static class UiUpdate
             command);
     }
 
-    /// <summary>Keeps the selected row inside the list after the data underneath changed.</summary>
-    /// <remarks>
-    /// Resolving the last conflict in the list is the case this exists for: the
-    /// list shrinks under a selection that was valid a moment ago.
-    /// </remarks>
+    /// <summary>Resolving the last conflict shrinks the list under a selection that was valid.</summary>
     public static UiState Rebind(UiState previous, UiData fresh, string? status = null)
     {
         var screen = previous.Screen;

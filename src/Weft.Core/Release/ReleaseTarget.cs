@@ -2,15 +2,12 @@ using System.Runtime.InteropServices;
 
 namespace Weft.Core.Release;
 
-/// <summary>Which published artefact this machine should be running.</summary>
-/// <remarks>
-/// The names have to match what the release workflow uploads, exactly. They are
-/// derived here rather than guessed at the call site so that a rename breaks one
-/// test instead of leaving 'weft up' downloading a 404 on one platform only.
-/// </remarks>
+/// <summary>
+/// Must match the release workflow's uploads exactly: derived here so a rename breaks a test,
+/// not 'weft up' on one platform.
+/// </summary>
 public static class ReleaseTarget
 {
-    /// <summary>Asset name for a given system and architecture.</summary>
     public static string? AssetName(string os, string architecture)
     {
         var suffix = os switch
@@ -33,7 +30,6 @@ public static class ReleaseTarget
         return $"weft-{suffix}-{arch}" + (suffix == "windows" ? ".exe" : "");
     }
 
-    /// <summary>Asset name for the machine this is running on.</summary>
     public static string? Current()
     {
         var os = OperatingSystem.IsMacOS() ? "macos"

@@ -2,7 +2,6 @@ using Weft.Core.Ignore;
 
 namespace Weft.Core.Workspace;
 
-/// <summary>The directory weft manages, and the rules that govern it.</summary>
 public sealed class WeftRoot
 {
     public const string MetaDir = ".weft";
@@ -12,23 +11,17 @@ public sealed class WeftRoot
     public required string Path { get; init; }
     public required IgnorePolicy Policy { get; init; }
 
-    /// <summary>False when no '.weft' directory exists: rules fall back to the built-in defaults.</summary>
+    /// <summary>False without a '.weft' directory: rules fall back to the built-in defaults.</summary>
     public required bool IsInitialised { get; init; }
 
     public string MetaPath => System.IO.Path.Combine(Path, MetaDir);
 
-    /// <summary>Where the object store lives.</summary>
     public string StorePath => System.IO.Path.Combine(MetaPath, "store");
 
-    /// <summary>
-    /// Walks up from <paramref name="startDir"/> looking for a '.weft' directory.
-    /// </summary>
     /// <remarks>
-    /// When none is found, the start directory is used with the built-in rules so
-    /// that a read-only command still works. Anything that writes must check
-    /// <see cref="IsInitialised"/> first: silently initialising a workspace
-    /// because someone ran a command in the wrong directory would be a surprising
-    /// and hard-to-undo side effect.
+    /// Without one, the start directory is used with built-in rules so read-only commands work.
+    /// Anything that writes must check <see cref="IsInitialised"/>: initialising by accident
+    /// would be hard to undo.
     /// </remarks>
     public static WeftRoot Discover(string startDir)
     {
@@ -58,9 +51,7 @@ public sealed class WeftRoot
     {
         var ignore = ReadOr(System.IO.Path.Combine(root, IgnoreFile), DefaultRules.Ignore);
 
-        // The confidentiality set falls back to the built-in defaults when the
-        // file is missing, never to an empty set. A deleted .weftnever must not
-        // quietly turn into "nothing is confidential".
+        // A missing .weftnever falls back to the defaults, never to "nothing is confidential".
         var never = ReadOr(System.IO.Path.Combine(root, NeverFile), DefaultRules.Never);
 
         return IgnorePolicy.Parse(ignore, never);

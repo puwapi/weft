@@ -1,48 +1,29 @@
 namespace Weft.Core.Merge;
 
-/// <summary>
-/// One region of the base replaced by one region of the other side.
-/// </summary>
-/// <param name="BaseStart">First base line the change covers.</param>
-/// <param name="BaseLength">How many base lines it replaces. Zero for a pure insertion.</param>
-/// <param name="OtherStart">First replacement line.</param>
-/// <param name="OtherLength">How many replacement lines. Zero for a pure deletion.</param>
+/// <param name="BaseLength">Zero for a pure insertion.</param>
+/// <param name="OtherLength">Zero for a pure deletion.</param>
 public readonly record struct Hunk(int BaseStart, int BaseLength, int OtherStart, int OtherLength)
 {
     public int BaseEnd => BaseStart + BaseLength;
     public int OtherEnd => OtherStart + OtherLength;
 }
 
-/// <summary>
-/// Line diff, by Myers' algorithm.
-/// </summary>
 /// <remarks>
-/// <para>The same algorithm git uses. It finds a shortest edit script, which
-/// matters here for a reason beyond elegance: a diff that reports a larger
-/// changed region than necessary makes two edits look like they overlap when they
-/// do not, and the merge then asks a person to resolve a conflict that was never
-/// there.</para>
+/// Myers, as in git: a shortest edit script, so two edits never look like they overlap when
+/// they do not.
 /// </remarks>
 public static class LineDiff
 {
     /// <summary>
-    /// Above this many edits the diff stops looking and reports one wholesale
-    /// replacement.
+    /// Beyond this, one wholesale replacement: Myers keeps an O(D²) trace, and two unrelated
+    /// 10k-line files would appear to hang. Real diff tools bail the same way.
     /// </summary>
-    /// <remarks>
-    /// Myers costs O(ND) in time and, keeping a trace, O(D²) in memory. Two
-    /// unrelated files of ten thousand lines have D near twenty thousand, which is
-    /// four hundred million trace entries: the process would appear to hang on a
-    /// case where the honest answer, "these two files share nothing", was already
-    /// obvious. Real diff tools all bail the same way.
-    /// </remarks>
     public const int DefaultMaxEdits = 5000;
 
     public static IReadOnlyList<Hunk> Compute(
         IReadOnlyList<string> baseLines, IReadOnlyList<string> other, int maxEdits = DefaultMaxEdits)
     {
-        // Identical prefixes and suffixes are the bulk of any real edit, and
-        // trimming them shrinks D far more than it shrinks N.
+        // Trimming identical prefixes and suffixes shrinks D far more than N.
         var start = 0;
         var maxStart = Math.Min(baseLines.Count, other.Count);
         while (start < maxStart && baseLines[start] == other[start]) start++;
@@ -71,7 +52,7 @@ public static class LineDiff
         return r;
     }
 
-    /// <summary>Returns null when the edit distance exceeds the cap.</summary>
+    /// <summary>Null beyond the cap.</summary>
     private static List<Hunk>? Myers(string[] a, string[] b, int maxEdits)
     {
         var n = a.Length;
@@ -140,9 +121,8 @@ public static class LineDiff
 
         edits.Reverse();
 
-        // Adjacent edits are coalesced: a deletion immediately followed by an
-        // insertion is one replacement, and reporting them apart would make two
-        // sides look like they touched different regions when they touched one.
+        // A deletion followed by an insertion is one replacement: apart, two sides would seem to
+        // touch different regions.
         var hunks = new List<Hunk>();
         foreach (var (ax, ay, bx, by) in edits)
         {
